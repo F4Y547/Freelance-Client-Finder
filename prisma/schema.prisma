@@ -1,0 +1,552 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String?
+  emailVerified DateTime?
+  image         String?
+  role          String    @default("USER")
+  settings      String?
+  plan          String       @default("FREE")
+  // Stripe customer created at first checkout and reused afterwards.
+  stripeCustomerId String?
+  // Busted on logout and password reset so previously issued tokens stop working.
+  tokenVersion  Int          @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  freelancerProfile    FreelancerProfile?
+  leads                Lead[]
+  campaigns            Campaign[]
+  emailAccounts        EmailAccount[]
+  emailTemplates       EmailTemplate[]
+  notifications        Notification[]
+  suppressionList      SuppressionList[]
+  auditLogs            AuditLog[]
+  subscription         Subscription?
+  scrapeJobs           ScrapeJob[]
+}
+
+model FreelancerProfile {
+  id                      String   @id @default(cuid())
+  userId                  String   @unique
+  displayName             String   @default("")
+  bio                     String?
+  headline                String?
+  country                 String?
+  timezone                String?
+  language                String?
+  profilePhoto            String?
+  yearsOfExperience       Int?
+  primaryProfession       String?
+  hourlyRate              Decimal?
+  currency                String?  @default("USD")
+  minProjectValue         Decimal?
+  preferredProjectValue   Decimal?
+  availability            String?
+  preferredDuration       String?
+  preferredCompanySize    String?
+  preferredIndustries     String   @default("[]")
+  profileCompleteness     Float    @default(0)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skills            FreelancerSkill[]
+  services          FreelancerService[]
+  portfolios        Portfolio[]
+  savedLocations    SavedLocation[]
+  opportunities     Opportunity[]
+
+  @@index([userId])
+}
+
+model Skill {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  category  String?
+  synonyms  String   @default("[]")
+  createdAt DateTime @default(now())
+
+  services         SkillService[]
+  freelancerSkills FreelancerSkill[]
+}
+
+model Service {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  category    String?
+  createdAt   DateTime @default(now())
+
+  skillServices      SkillService[]
+  freelancerServices FreelancerService[]
+  campaigns          Campaign[]
+  opportunities      Opportunity[]
+}
+
+model SkillService {
+  id        String @id @default(cuid())
+  skillId   String
+  serviceId String
+
+  skill   Skill   @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([skillId, serviceId])
+}
+
+model FreelancerSkill {
+  id          String      @id @default(cuid())
+  profileId   String
+  skillId     String
+  proficiency String      @default("INTERMEDIATE")
+
+  profile FreelancerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  skill   Skill             @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, skillId])
+}
+
+model FreelancerService {
+  id          String   @id @default(cuid())
+  profileId   String
+  serviceId   String
+  description String?
+  minPrice    Decimal?
+  maxPrice    Decimal?
+  currency    String?  @default("USD")
+
+  profile FreelancerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  service Service           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, serviceId])
+}
+
+model Portfolio {
+  id          String   @id @default(cuid())
+  profileId   String
+  title       String
+  description String?
+  url         String?
+  imageUrl    String?
+  category    String?
+  createdAt   DateTime @default(now())
+
+  profile FreelancerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+}
+
+model SavedLocation {
+  id        String   @id @default(cuid())
+  profileId String
+  name      String
+  country   String
+  region    String?
+  city      String?
+  latitude  Float?
+  longitude Float?
+  radius    Float    @default(50)
+  createdAt DateTime @default(now())
+
+  profile FreelancerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+}
+
+model BusinessProvider {
+  id        String   @id @default(cuid())
+  name      String
+  type      String   @default("GOOGLE_PLACES")
+  apiKey    String?
+  baseUrl   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  businesses Business[]
+}
+
+model BusinessCategory {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  parentId  String?
+  createdAt DateTime @default(now())
+
+  parent   BusinessCategory?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children BusinessCategory[] @relation("CategoryTree")
+  businesses Business[]
+
+  @@index([slug])
+}
+
+model Business {
+  id                String   @id @default(cuid())
+  providerId        String
+  providerBusinessId String
+  name              String
+  categoryId        String?
+  address           String?
+  city              String?
+  region            String?
+  country           String?
+  postalCode        String?
+  latitude          Float?
+  longitude         Float?
+  phone             String?
+  website           String?
+  email             String?
+  businessStatus    String?
+  rating            Float?
+  reviewCount       Int?
+  openingHours      String?
+  sourceUrl         String?
+  retrievedAt       DateTime?
+  lastVerifiedAt    DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  provider     BusinessProvider?   @relation(fields: [providerId], references: [id])
+  category     BusinessCategory?   @relation(fields: [categoryId], references: [id])
+  observations BusinessObservation[]
+  opportunities Opportunity[]
+  leads         Lead[]
+
+  @@unique([providerId, providerBusinessId])
+  @@index([categoryId])
+  @@index([city, region, country])
+  @@index([latitude, longitude])
+}
+
+model BusinessObservation {
+  id         String   @id @default(cuid())
+  businessId String
+  type       String
+  evidence   String?
+  source     String?
+  confidence Float?
+  createdAt  DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+}
+
+model Opportunity {
+  id                String   @id @default(cuid())
+  businessId        String
+  profileId         String
+  serviceId         String?
+  type              String
+  confidence        Float
+  evidence          String   @default("[]")
+  reasoning         String   @default("[]")
+  suggestedPitch    String?
+  score             Float?
+  scoreBreakdown    String?
+  priority          String   @default("MEDIUM")
+  recommendedService String?
+  status            String   @default("NEW")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  profile  FreelancerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  service  Service?          @relation(fields: [serviceId], references: [id])
+  leads    Lead[]
+
+  @@index([businessId])
+  @@index([profileId])
+  @@index([status])
+  @@index([priority])
+}
+
+model Campaign {
+  id                    String   @id @default(cuid())
+  userId                String
+  name                  String
+  description           String?
+  serviceId             String?
+  location              String?
+  radius                Float?
+  categories            String   @default("[]")
+  opportunityThreshold  Int      @default(70)
+  outreachLanguage      String?  @default("en")
+  status                String   @default("DRAFT")
+  startDate             DateTime?
+  endDate               DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  service     Service?        @relation(fields: [serviceId], references: [id])
+  leads       Lead[]
+
+  @@index([userId])
+}
+
+model ScrapeJob {
+  id            String   @id
+  userId        String
+  status        String   @default("PENDING")
+  createdAt     DateTime @default(now())
+  lastIngestedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Lead {
+  id            String   @id @default(cuid())
+  userId        String
+  businessId    String
+  opportunityId String?
+  campaignId    String?
+  status        String   @default("DRAFT")
+  notes         String?
+  tags          String   @default("[]")
+  archived      Boolean  @default(false)
+  revenue       Float?
+  savedAt       DateTime?
+  contactedAt   DateTime?
+  repliedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business     Business        @relation(fields: [businessId], references: [id])
+  opportunity  Opportunity?    @relation(fields: [opportunityId], references: [id])
+  campaign     Campaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  outreach     Outreach[]
+  followUps    FollowUp[]
+  tasks        Task[]
+  statusHistory LeadStatusHistory[]
+
+  // One lead per user per business; prevents duplicate rows on retry/double-click.
+  @@unique([userId, businessId])
+  @@index([userId])
+  @@index([businessId])
+  @@index([status])
+  @@index([campaignId])
+  @@index([userId, createdAt])
+  @@index([userId, status, createdAt])
+}
+
+model EmailAccount {
+  id           String   @id @default(cuid())
+  userId       String
+  provider     String   @default("GMAIL")
+  email        String
+  accessToken  String?
+  refreshToken String?
+  expiresAt    DateTime?
+  // SMTP mailbox (provider = "SMTP"). The password is stored AES-256-GCM
+  // encrypted in smtpPassEnc and is never selected for API responses.
+  smtpHost     String?
+  smtpPort     Int?
+  smtpSecure   Boolean  @default(true)
+  smtpUser     String?
+  smtpPassEnc  String?
+  isActive     Boolean  @default(true)
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outreaches Outreach[]
+
+  @@index([userId])
+}
+
+model EmailTemplate {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  subject   String
+  body      String
+  type      String   @default("INITIAL")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outreaches Outreach[]
+
+  @@index([userId])
+}
+
+model Outreach {
+  id             String   @id @default(cuid())
+  leadId         String
+  templateId     String?
+  emailAccountId String?
+  subject        String
+  body           String
+  language       String   @default("english")
+  status         String   @default("DRAFT")
+  sentAt         DateTime?
+  deliveredAt    DateTime?
+  bouncedAt      DateTime?
+  repliedAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  lead         Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  template     EmailTemplate?   @relation(fields: [templateId], references: [id])
+  emailAccount EmailAccount?    @relation(fields: [emailAccountId], references: [id])
+  events       OutreachEvent[]
+  followUps    FollowUp[]
+
+  @@index([leadId])
+  @@index([status])
+}
+
+model OutreachEvent {
+  id         String   @id @default(cuid())
+  outreachId String
+  type       String
+  metadata   String?
+  createdAt  DateTime @default(now())
+
+  outreach Outreach @relation(fields: [outreachId], references: [id], onDelete: Cascade)
+
+  @@index([outreachId])
+}
+
+model FollowUp {
+  id           String   @id @default(cuid())
+  leadId       String
+  outreachId   String?
+  scheduledAt  DateTime
+  completedAt  DateTime?
+  status       String   @default("PENDING")
+  createdAt    DateTime @default(now())
+
+  lead     Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  outreach Outreach? @relation(fields: [outreachId], references: [id])
+
+  // One reminder per lead per moment: stops a double-click creating two.
+  @@unique([leadId, scheduledAt])
+  @@index([leadId])
+  @@index([scheduledAt])
+}
+
+model Task {
+  id          String   @id @default(cuid())
+  leadId      String?
+  title       String
+  description String?
+  dueDate     DateTime?
+  completed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([leadId])
+  @@index([dueDate])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([read])
+}
+
+model SuppressionList {
+  id        String   @id @default(cuid())
+  userId    String
+  email     String
+  reason    String?
+  source    String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, email])
+  @@index([userId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  resource  String
+  resourceId String?
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model LeadStatusHistory {
+  id        String   @id @default(cuid())
+  leadId    String
+  fromStatus String?
+  toStatus  String
+  reason    String?
+  changedBy String?
+  createdAt DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([createdAt])
+}
+
+model BillingPlan {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  price       Float
+  interval    String   @default("monthly")
+  features    String   @default("[]")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                 String    @id @default(cuid())
+  userId             String
+  planId             String
+  status             String    @default("ACTIVE")
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAt           DateTime?
+  // Set only by webhook events, never by the checkout request itself.
+  stripeCustomerId       String?
+  stripeSubscriptionId   String? @unique
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan BillingPlan @relation(fields: [planId], references: [id])
+
+  @@unique([userId])
+  @@index([status])
+}

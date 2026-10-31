@@ -1,0 +1,62 @@
+name: Feature request
+description: Suggest a capability or improvement for ClientFinder
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Describe the problem first, then the shape of the solution you have
+        in mind. Small, focused proposals are easiest to evaluate.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow or pain point, not just the missing feature.
+      placeholder: I run outreach for three different services and need to ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      placeholder: A campaign-level template selector that ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      placeholder: I tried using tags, but ...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Discovery / scraper
+        - Scoring
+        - Leads / pipeline
+        - Outreach / email
+        - Billing
+        - Authentication
+        - Dashboard / UI
+        - Developer experience
+        - Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: This request is about the product, not a security vulnerability.
+          required: true

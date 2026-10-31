@@ -1,0 +1,426 @@
+"use client"
+import { useEffect, useState } from "react"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Badge } from "@/components/ui/badge"
+import { useToast } from "@/components/ui/toast"
+import {
+  User,
+  Bell,
+  Shield,
+  CreditCard,
+  Mail,
+  Trash2,
+  Plus,
+  Save,
+  AlertTriangle,
+} from "lucide-react"
+
+export default function SettingsPage() {
+  const { addToast } = useToast()
+  const [user, setUser] = useState<{ id: string; email: string; name: string | null } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [displayName, setDisplayName] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState("")
+  const [newPassword, setNewPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [followUpLoading, setFollowUpLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  // Separate error for the settings fetch: a successful settings load must not
+  // wipe out a failed account load (or vice versa), or the page renders
+  // editable with blank account data.
+  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [followUpSaving, setFollowUpSaving] = useState(false)
+  const [autoFollowUp, setAutoFollowUp] = useState(false)
+  const [followUpDelay1, setFollowUpDelay1] = useState(3)
+  const [followUpDelay2, setFollowUpDelay2] = useState(7)
+  const [followUpDelay3, setFollowUpDelay3] = useState(14)
+  const [dailySendLimit, setDailySendLimit] = useState(50)
+  const [sendingWindowStart, setSendingWindowStart] = useState("09:00")
+  const [sendingWindowEnd, setSendingWindowEnd] = useState("17:00")
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const res = await fetch("/api/auth/me")
+        if (!res.ok) {
+          setLoadError(
+            res.status === 401
+              ? "Your session has expired. Please sign in again."
+              : "Couldn't load your account."
+          )
+          return
+        }
+        const data = await res.json()
+        setLoadError(null)
+        if (data.user) {
+          setUser(data.user)
+          setDisplayName(data.user.name || "")
+        }
+      } catch {
+        setLoadError("Couldn't load your account. Check your connection and try again.")
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
+  }, [])
+
+  useEffect(() => {
+    async function loadSettings() {
+      try {
+        const res = await fetch("/api/settings")
+        if (!res.ok) {
+          setSettingsError(
+            res.status === 401
+              ? "Your session has expired. Please sign in again."
+              : "Couldn't load your settings."
+          )
+          return
+        }
+        const data = await res.json()
+        setSettingsError(null)
+        const settings = data.settings ?? {}
+        const delays = Array.isArray(settings.followUpDelays) ? settings.followUpDelays : []
+        setAutoFollowUp(settings.enableAutoFollowUp ?? true)
+        setFollowUpDelay1(delays[0] ?? 3)
+        setFollowUpDelay2(delays[1] ?? 7)
+        setFollowUpDelay3(delays[2] ?? 14)
+        setDailySendLimit(settings.dailySendLimit ?? 50)
+        setSendingWindowStart(settings.sendingStartTime ?? "09:00")
+        setSendingWindowEnd(settings.sendingEndTime ?? "17:00")
+      } catch {
+        setSettingsError("Couldn't load your settings. Check your connection and try again.")
+      } finally {
+        setFollowUpLoading(false)
+      }
+    }
+    loadSettings()
+  }, [])
+
+  async function handleSaveFollowUp() {
+    setFollowUpSaving(true)
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enableAutoFollowUp: autoFollowUp,
+          followUpDelays: [followUpDelay1, followUpDelay2, followUpDelay3],
+          dailySendLimit,
+          sendingStartTime: sendingWindowStart,
+          sendingEndTime: sendingWindowEnd,
+        }),
+      })
+      if (res.ok) {
+        addToast({ title: "Follow-up settings saved", variant: "success" })
+      } else {
+        const data = await res.json().catch(() => null)
+        addToast({ title: data?.error || "Failed to save settings", variant: "error" })
+      }
+    } catch {
+      addToast({ title: "Failed to save settings", variant: "error" })
+    } finally {
+      setFollowUpSaving(false)
+    }
+  }
+
+  async function handleSaveProfile() {
+    setSaving(true)
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName }),
+      })
+      if (res.ok) {
+        addToast({ title: "Profile updated", variant: "success" })
+      } else {
+        const data = await res.json().catch(() => null)
+        addToast({ title: data?.error || "Failed to update", variant: "error" })
+      }
+    } catch {
+      addToast({ title: "Failed to update", variant: "error" })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handlePasswordReset() {
+    if (newPassword !== confirmPassword) {
+      addToast({ title: "Passwords don't match", variant: "error" })
+      return
+    }
+    if (newPassword.length < 8) {
+      addToast({ title: "Password must be at least 8 characters", variant: "error" })
+      return
+    }
+    addToast({ title: "Password reset not available yet", variant: "default" })
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="h-8 w-32 rounded bg-gray-200" />
+        <div className="h-64 rounded bg-gray-200" />
+      </div>
+    )
+  }
+
+  const pageError = loadError ?? settingsError
+  if (pageError) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
+          <p className="text-gray-500">Manage your account settings</p>
+        </div>
+        <Card className="border-red-200">
+          <CardContent className="flex flex-col items-center justify-center py-12">
+            <AlertTriangle className="h-10 w-10 text-red-400" />
+            <p className="mt-2 text-lg font-medium text-gray-700" role="alert">
+              {pageError}
+            </p>
+            <p className="mt-1 text-sm text-gray-500">
+              Your settings were not loaded, so they cannot be changed safely. Reload the page to try
+              again.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
+        <p className="text-gray-500">Manage your account settings</p>
+      </div>
+
+      <Tabs defaultValue="account">
+        <TabsList>
+          <TabsTrigger value="account">
+            <User className="mr-2 h-4 w-4" />
+            Account
+          </TabsTrigger>
+          <TabsTrigger value="notifications">
+            <Bell className="mr-2 h-4 w-4" />
+            Notifications
+          </TabsTrigger>
+          <TabsTrigger value="security">
+            <Shield className="mr-2 h-4 w-4" />
+            Security
+          </TabsTrigger>
+          <TabsTrigger value="email">
+            <Mail className="mr-2 h-4 w-4" />
+            Email
+          </TabsTrigger>
+          <TabsTrigger value="billing">
+            <CreditCard className="mr-2 h-4 w-4" />
+            Billing
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="account" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Account Settings</CardTitle>
+              <CardDescription>Manage your account preferences</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="settings-email">Email</Label>
+                <Input id="settings-email" aria-label="Email" value={user?.email || ""} disabled />
+                <p className="text-xs text-gray-400">Email cannot be changed</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="settings-display-name">Display Name</Label>
+                <Input id="settings-display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Your name" />
+              </div>
+              <Button onClick={handleSaveProfile} disabled={saving}>
+                <Save className="mr-2 h-4 w-4" />
+                {saving ? "Saving..." : "Save Changes"}
+              </Button>
+            </CardContent>
+          </Card>
+          <Card className="border-red-200">
+            <CardHeader>
+              <CardTitle className="text-red-600">Danger Zone</CardTitle>
+              <CardDescription>Irreversible actions</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button variant="destructive" onClick={() => addToast({ title: "Account deletion not available yet", variant: "default" })}>
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete Account
+              </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="notifications" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Notification Preferences</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {[
+                { label: "New high-value lead", description: "Get notified when a hot lead is found" },
+                { label: "Search completed", description: "When a business search finishes" },
+                { label: "Outreach draft ready", description: "AI-generated email is ready for review" },
+                { label: "Reply detected", description: "When a contact replies to your email" },
+                { label: "Follow-up due", description: "Reminder for scheduled follow-ups" },
+              ].map((item) => (
+                <div key={item.label} className="flex items-center justify-between rounded-lg border p-3">
+                  <div>
+                    <p className="font-medium">{item.label}</p>
+                    <p className="text-sm text-gray-500">{item.description}</p>
+                  </div>
+                  <Switch defaultChecked aria-label={`Notifications: ${item.label}`} />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="security" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Change Password</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="settings-current-password">Current Password</Label>
+                <Input id="settings-current-password" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="••••••••" />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="settings-new-password">New Password</Label>
+                <Input id="settings-new-password" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="••••••••" />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="settings-confirm-password">Confirm New Password</Label>
+                <Input id="settings-confirm-password" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="••••••••" />
+              </div>
+              <Button onClick={handlePasswordReset}>Update Password</Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="email" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Email Accounts</CardTitle>
+              <CardDescription>Connect your email for sending outreach</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border p-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-medium">Gmail</p>
+                    <p className="text-sm text-gray-500">Not connected</p>
+                  </div>
+                  <Badge variant="outline">Not Connected</Badge>
+                </div>
+              </div>
+              <Button variant="outline" onClick={() => addToast({ title: "Email OAuth coming soon", variant: "default" })}>
+                <Plus className="mr-2 h-4 w-4" />
+                Connect Email Account
+              </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="billing" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Current Plan</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between rounded-lg bg-blue-50 p-4">
+                <div>
+                  <p className="font-semibold text-blue-900">Free Plan</p>
+                  <p className="text-sm text-blue-700">10 searches/day · 50 leads saved</p>
+                </div>
+                <Button onClick={() => addToast({ title: "Billing coming soon", variant: "default" })}>Upgrade to Pro</Button>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Follow-Up Automation</CardTitle>
+          <CardDescription>Configure automated follow-up emails</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {followUpLoading ? (
+            <div className="space-y-4">
+              <div className="h-10 w-full rounded bg-gray-200" />
+              <div className="h-10 w-full rounded bg-gray-200" />
+              <div className="h-10 w-full rounded bg-gray-200" />
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between rounded-lg border p-3">
+                <div>
+                  <p className="font-medium">Enable Auto Follow-Up</p>
+                  <p className="text-sm text-gray-500">Automatically send follow-up emails on schedule</p>
+                </div>
+                <Switch checked={autoFollowUp} onCheckedChange={setAutoFollowUp} aria-label="Enable Auto Follow-Up" />
+              </div>
+
+              <div className="space-y-2">
+                <Label id="follow-up-delays-label">Follow-Up Delays (days)</Label>
+                <div className="grid grid-cols-3 gap-4" aria-labelledby="follow-up-delays-label">
+                  <div className="space-y-1">
+                    <p className="text-xs text-gray-500">1st Follow-Up</p>
+                    <Input type="number" min={1} max={30} aria-label="1st Follow-Up delay in days" value={followUpDelay1} onChange={(e) => setFollowUpDelay1(Number(e.target.value))} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs text-gray-500">2nd Follow-Up</p>
+                    <Input type="number" min={1} max={30} aria-label="2nd Follow-Up delay in days" value={followUpDelay2} onChange={(e) => setFollowUpDelay2(Number(e.target.value))} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs text-gray-500">3rd Follow-Up</p>
+                    <Input type="number" min={1} max={30} aria-label="3rd Follow-Up delay in days" value={followUpDelay3} onChange={(e) => setFollowUpDelay3(Number(e.target.value))} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="daily-send-limit">Daily Send Limit</Label>
+                <Input id="daily-send-limit" type="number" min={1} max={500} aria-label="Daily send limit" value={dailySendLimit} onChange={(e) => setDailySendLimit(Number(e.target.value))} />
+              </div>
+
+              <div className="space-y-2">
+                <Label id="sending-window-label">Sending Window</Label>
+                <div className="grid grid-cols-2 gap-4" aria-labelledby="sending-window-label">
+                  <div className="space-y-1">
+                    <p className="text-xs text-gray-500">Start Time</p>
+                    <Input type="time" aria-label="Sending window start time" value={sendingWindowStart} onChange={(e) => setSendingWindowStart(e.target.value)} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs text-gray-500">End Time</p>
+                    <Input type="time" aria-label="Sending window end time" value={sendingWindowEnd} onChange={(e) => setSendingWindowEnd(e.target.value)} />
+                  </div>
+                </div>
+              </div>
+
+              <Button onClick={handleSaveFollowUp} disabled={followUpSaving}>
+                <Save className="mr-2 h-4 w-4" />
+                {followUpSaving ? "Saving..." : "Save Follow-Up Settings"}
+              </Button>
+            </>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
