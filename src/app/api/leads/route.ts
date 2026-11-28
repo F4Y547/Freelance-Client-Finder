@@ -43,7 +43,7 @@ export async function GET(req: Request) {
   if (campaignId) where.campaignId = campaignId
   if (archived === "1") where.archived = true
   if (archived === "0") where.archived = false
-  if (query) where.business = { name: { contains: query } }
+  if (query) where.business = { name: { contains: query, mode: "insensitive" } }
 
   const [leads, total] = await Promise.all([
     db.lead.findMany({

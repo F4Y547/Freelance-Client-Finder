@@ -75,12 +75,12 @@ export async function GET() {
   // Rates are computed from distinct outreaches, not event rows: one email
   // opened three times must not read as a 300% open rate.
   const eventRows = await db.$queryRaw<{ type: string; n: bigint }[]>`
-    SELECT oe.type AS type, COUNT(DISTINCT oe.outreachId) AS n
-    FROM OutreachEvent oe
-    INNER JOIN Outreach o ON o.id = oe.outreachId
-    INNER JOIN Lead l ON l.id = o.leadId
-    WHERE l.userId = ${userId} AND o.sentAt IS NOT NULL
-    GROUP BY oe.type
+    SELECT oe."type" AS type, COUNT(DISTINCT oe."outreachId") AS n
+    FROM "OutreachEvent" oe
+    INNER JOIN "Outreach" o ON o."id" = oe."outreachId"
+    INNER JOIN "Lead" l ON l."id" = o."leadId"
+    WHERE l."userId" = ${userId} AND o."sentAt" IS NOT NULL
+    GROUP BY oe."type"
   `
   const eventMap = new Map(eventRows.map((e) => [e.type, Number(e.n)]))
   const wonCount = leadsByStatus.WON ?? 0
@@ -118,19 +118,19 @@ export async function GET() {
   const monthlyRows = await db.$queryRaw<
     { month: string; leadCount: bigint; revenue: number | null }[]
   >`
-    SELECT strftime('%Y-%m', l.createdAt) AS month, COUNT(*) AS leadCount, NULL AS revenue
-    FROM Lead l
-    WHERE l.userId = ${userId} AND l.createdAt >= ${firstMonthStart}
-    GROUP BY month
+    SELECT to_char(l."createdAt", 'YYYY-MM') AS month, COUNT(*) AS "leadCount", NULL::float8 AS revenue
+    FROM "Lead" l
+    WHERE l."userId" = ${userId} AND l."createdAt" >= ${firstMonthStart}
+    GROUP BY to_char(l."createdAt", 'YYYY-MM')
   `
   const monthlyRevenueRows = await db.$queryRaw<
     { month: string; revenue: number | null }[]
   >`
-    SELECT strftime('%Y-%m', l.updatedAt) AS month, SUM(l.revenue) AS revenue
-    FROM Lead l
-    WHERE l.userId = ${userId} AND l.status = 'WON' AND l.revenue IS NOT NULL
-      AND l.updatedAt >= ${firstMonthStart}
-    GROUP BY month
+    SELECT to_char(l."updatedAt", 'YYYY-MM') AS month, SUM(l."revenue")::float8 AS revenue
+    FROM "Lead" l
+    WHERE l."userId" = ${userId} AND l."status" = 'WON' AND l."revenue" IS NOT NULL
+      AND l."updatedAt" >= ${firstMonthStart}
+    GROUP BY to_char(l."updatedAt", 'YYYY-MM')
   `
 
   const leadCountByMonth = new Map(monthlyRows.map((r) => [r.month, Number(r.leadCount)]))

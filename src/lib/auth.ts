@@ -62,7 +62,7 @@ export async function findUserByEmail(email: string): Promise<User | null> {
   // `contains` cannot use the email index, so bound the scan. This path runs
   // on every failed login attempt.
   const candidates = await db.user.findMany({
-    where: { email: { contains: email.trim() } },
+    where: { email: { contains: email.trim(), mode: "insensitive" } },
     select: { id: true, email: true },
     orderBy: { createdAt: "asc" },
     take: 25,
