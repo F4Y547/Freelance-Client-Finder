@@ -178,7 +178,7 @@ const TRUST_ITEMS = [
   {
     icon: Server,
     title: "Yours to run",
-    body: "A single self-hostable Node process with SQLite — no database server required to get started.",
+    body: "One Node process backed by Postgres — deploy it on Vercel or self-host with your own database.",
   },
 ]
 
