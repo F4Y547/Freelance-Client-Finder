@@ -20,6 +20,7 @@ model User {
   plan          String       @default("FREE")
   // Stripe customer created at first checkout and reused afterwards.
   stripeCustomerId String?
+  paddleCustomerId String?
   // Busted on logout and password reset so previously issued tokens stop working.
   tokenVersion  Int          @default(0)
   createdAt     DateTime  @default(now())
@@ -542,6 +543,9 @@ model Subscription {
   // Set only by webhook events, never by the checkout request itself.
   stripeCustomerId       String?
   stripeSubscriptionId   String? @unique
+  paddleCustomerId       String?
+  paddleSubscriptionId   String? @unique
+  lastEventAt            DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -550,4 +554,11 @@ model Subscription {
 
   @@unique([userId])
   @@index([status])
+}
+
+// Paddle redelivers events and does not guarantee ordering. The event id is
+// the dedupe key for non-idempotent side effects.
+model PaddleWebhookEvent {
+  eventId     String   @id
+  processedAt DateTime @default(now())
 }

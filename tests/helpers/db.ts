@@ -58,6 +58,7 @@ export async function resetDb() {
   await db.billingPlan.deleteMany()
   await db.suppressionList.deleteMany()
   await db.auditLog.deleteMany()
+  await db.paddleWebhookEvent.deleteMany()
   await db.user.deleteMany()
   await db.businessObservation.deleteMany()
   await db.business.deleteMany()
