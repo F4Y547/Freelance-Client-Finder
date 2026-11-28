@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { jwtVerify } from "jose"
 import { getJwtSecret } from "@/lib/jwt"
-import { APP_ORIGIN, LANDING_HOSTS } from "@/lib/site"
+import { APP_ORIGIN, LANDING_HOSTS, VERCEL_PREVIEW_HOST } from "@/lib/site"
 
 const JWT_SECRET = getJwtSecret()
 
@@ -147,6 +147,10 @@ export async function middleware(request: NextRequest) {
   // and body, so even POST /api/... round-trips correctly. On the app host the
   // root keeps its historical behaviour of sending people to the dashboard.
   const host = requestHost(request)
+  // A preview deployment is self-contained: serve its pages and APIs locally.
+  if (VERCEL_PREVIEW_HOST && host === VERCEL_PREVIEW_HOST) {
+    return NextResponse.next()
+  }
   if (LANDING_HOSTS.has(host)) {
     if (LANDING_PUBLIC_PATHS.includes(pathname) || isStaticAsset(pathname)) {
       return NextResponse.next()

@@ -175,17 +175,32 @@ describe("archived filtering happens server-side", () => {
 
   it("does not show archived leads occupying the unarchived page", async () => {
     const user = await signIn()
-    for (let i = 0; i < 100; i++) {
-      const provider = await db.businessProvider.upsert({
-        where: { id: "list-provider" },
-        update: {},
-        create: { id: "list-provider", name: "List" },
-      })
-      const business = await db.business.create({
-        data: { name: `Old ${i}`, providerId: provider.id, providerBusinessId: `old-${i}` },
-      })
-      await db.lead.create({ data: { userId: user.id, businessId: business.id, archived: true } })
-    }
+    // Batch the seed: a remote test database makes 300 individual round trips
+    // slow enough to time out this test.
+    const provider = await db.businessProvider.upsert({
+      where: { id: "list-provider" },
+      update: {},
+      create: { id: "list-provider", name: "List" },
+    })
+    const keys = Array.from({ length: 100 }, (_, i) => `old-${i}`)
+    await db.business.createMany({
+      data: keys.map((key, i) => ({
+        name: `Old ${i}`,
+        providerId: provider.id,
+        providerBusinessId: key,
+      })),
+    })
+    const oldBusinesses = await db.business.findMany({
+      where: { providerBusinessId: { in: keys } },
+      select: { id: true },
+    })
+    await db.lead.createMany({
+      data: oldBusinesses.map((business) => ({
+        userId: user.id,
+        businessId: business.id,
+        archived: true,
+      })),
+    })
     await seedLeads(user.id, 2, false)
 
     const body = await (await listLeads(get("archived=0&pageSize=100"))).json()

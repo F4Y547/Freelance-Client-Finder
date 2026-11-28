@@ -229,7 +229,7 @@ describe("heavy reads are bounded or aggregated in the database", () => {
 
   it("analytics counts distinct outreach for rates and rounds money", () => {
     const text = ROUTE("analytics", "route.ts")
-    expect(text).toContain("COUNT(DISTINCT oe.outreachId)")
+    expect(text).toContain('COUNT(DISTINCT oe."outreachId")')
     expect(text).toContain("Math.round(value * 100) / 100")
     expect(text).toContain("Math.min(100,")
   })
@@ -312,7 +312,7 @@ describe("a malformed input cannot crash a route", () => {
 describe("template analytics cannot report an impossible rate", () => {
   it("counts distinct outreach and caps at 100", () => {
     const text = ROUTE("outreach", "templates", "analytics", "route.ts")
-    expect(text).toContain("COUNT(DISTINCT e.outreachId)")
+    expect(text).toContain('COUNT(DISTINCT e."outreachId")')
     expect(text).toContain("Math.min(100,")
   })
 })

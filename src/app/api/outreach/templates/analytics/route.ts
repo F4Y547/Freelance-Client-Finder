@@ -47,13 +47,13 @@ export async function GET() {
       _count: { _all: true },
     }),
     db.$queryRaw<{ templateId: string; n: bigint }[]>`
-      SELECT o.templateId AS templateId, COUNT(DISTINCT e.outreachId) AS n
-      FROM OutreachEvent e
-      JOIN Outreach o ON o.id = e.outreachId
-      JOIN Lead l ON l.id = o.leadId
-      WHERE e.type = 'OPENED' AND o.status = 'SENT' AND l.userId = ${userId}
-        AND o.templateId IN (${Prisma.join(templateIds)})
-      GROUP BY o.templateId
+      SELECT o."templateId" AS "templateId", COUNT(DISTINCT e."outreachId") AS n
+      FROM "OutreachEvent" e
+      JOIN "Outreach" o ON o."id" = e."outreachId"
+      JOIN "Lead" l ON l."id" = o."leadId"
+      WHERE e."type" = 'OPENED' AND o."status" = 'SENT' AND l."userId" = ${userId}
+        AND o."templateId" IN (${Prisma.join(templateIds)})
+      GROUP BY o."templateId"
     `,
   ])
 

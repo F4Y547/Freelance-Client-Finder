@@ -77,3 +77,4 @@ cookies.txt
 playwright-report/
 
 !.env.example
+.neon
