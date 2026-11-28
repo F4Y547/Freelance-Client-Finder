@@ -9,10 +9,7 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://clientfinder.online'),
   title: "ClientFinder - Find Your Next Clients",
   description: "AI-powered client discovery and outreach platform for freelancers",
-  icons: {
-    icon: '/clientfinder.png',
-    apple: '/clientfinder.png',
-  },
+  // Favicons are provided by src/app/favicon.ico, icon.png, and apple-icon.png.
 }
 
 export default function RootLayout({
