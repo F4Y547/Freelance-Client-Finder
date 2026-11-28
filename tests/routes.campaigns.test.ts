@@ -36,10 +36,13 @@ async function seedLead(
   status = "DRAFT",
   revenue: number | null = null
 ) {
+  // Unique id keeps concurrent seedLead() calls from racing on an upsert
+  // against the remote test database.
+  const providerId = `camp-provider-${Math.random()}`
   const provider = await db.businessProvider.upsert({
-    where: { id: "camp-provider" },
+    where: { id: providerId },
     update: {},
-    create: { id: "camp-provider", name: "Camp" },
+    create: { id: providerId, name: "Camp" },
   })
   const business = await db.business.create({
     data: {
