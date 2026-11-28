@@ -11,4 +11,14 @@ export const APP_ORIGIN = "https://app.clientfinder.online"
 
 export const LANDING_ORIGIN = "https://clientfinder.online"
 
-export const LANDING_HOSTS = new Set(["clientfinder.online", "www.clientfinder.online"])
+// Vercel preview deployments have an unpredictable hostname. Treat the
+// deployment's own host as a landing host so `/` renders the marketing page
+// there instead of redirecting to the app host.
+const vercelPreviewHost =
+  process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL
+    ? process.env.VERCEL_URL.split(":")[0]
+    : null
+
+export const LANDING_HOSTS = new Set(
+  ["clientfinder.online", "www.clientfinder.online", ...(vercelPreviewHost ? [vercelPreviewHost] : [])]
+)
