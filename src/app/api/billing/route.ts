@@ -5,6 +5,7 @@ import { z } from "zod"
 import { db } from "@/lib/db"
 import { logAudit } from "@/lib/audit"
 import { createCheckoutSession, getStripe, stripeConfigured } from "@/lib/stripe"
+import { createCheckoutUrl, getPaddle, paddleConfigured } from "@/lib/paddle"
 import { captureRouteError } from "@/lib/sentry"
 
 async function getUserId() {
@@ -68,11 +69,12 @@ export async function POST(req: Request) {
     const body = await req.json()
     const { planId } = subscribeSchema.parse(body)
 
-    if (!process.env.BILLING_PROVIDER) {
+    const provider = process.env.BILLING_PROVIDER
+    if (provider !== "paddle" && provider !== "stripe") {
       return NextResponse.json(
         {
           error:
-            "No payment provider is configured, so subscriptions cannot be changed. Set BILLING_PROVIDER once a checkout integration is wired up.",
+            "No payment provider is configured, so subscriptions cannot be changed. Set BILLING_PROVIDER to 'paddle' or 'stripe'.",
         },
         { status: 501 }
       )
@@ -87,20 +89,39 @@ export async function POST(req: Request) {
     const existing = await db.subscription.findUnique({ where: { userId } })
 
     // Downgrade to the free plan: never takes money, so it never goes through
-    // checkout. A paid Stripe subscription is cancelled at the period end (the
-    // webhook then flips the plan); without one the switch is immediate.
+    // checkout. A paid subscription is cancelled at the period end (the webhook
+    // then flips the plan); without one the switch is immediate.
     if (plan.price <= 0) {
-      if (existing?.stripeSubscriptionId && stripeConfigured()) {
+      if (provider === "paddle" && existing?.paddleSubscriptionId && paddleConfigured()) {
+        try {
+          await getPaddle().subscriptions.cancel(existing.paddleSubscriptionId, {
+            effectiveFrom: "next_billing_period",
+          })
+        } catch {
+          // Paddle being unreachable must not block the downgrade.
+        }
+        await logAudit(userId, "billing.downgrade_scheduled", "subscription", existing.id, {
+          planId: plan.id,
+          provider,
+        })
+        return NextResponse.json({
+          plan: plan.name,
+          pending: true,
+          message: "Your plan switches to FREE when the current billing period ends.",
+        })
+      }
+
+      if (provider === "stripe" && existing?.stripeSubscriptionId && stripeConfigured()) {
         try {
           await getStripe().subscriptions.update(existing.stripeSubscriptionId, {
             cancel_at_period_end: true,
           })
         } catch {
-          // Stripe being unreachable must not block the downgrade: the user can
-          // retry, and the subscription still shows as active until it succeeds.
+          // Stripe being unreachable must not block the downgrade.
         }
         await logAudit(userId, "billing.downgrade_scheduled", "subscription", existing.id, {
           planId: plan.id,
+          provider,
         })
         return NextResponse.json({
           plan: plan.name,
@@ -128,34 +149,47 @@ export async function POST(req: Request) {
       return NextResponse.json({ plan: plan.name })
     }
 
-    // Paid plans: hand the user to Stripe. Nothing is granted here — the
-    // webhook is the only path that activates a subscription, so a forged or
-    // replayed request can never grant itself a plan.
-    if (!stripeConfigured()) {
+    // Paid plans: hand the user to the configured provider. Nothing is granted
+    // here — the webhook is the only path that activates a subscription.
+    if (provider === "paddle" && !paddleConfigured()) {
       return NextResponse.json(
-        {
-          error:
-            "Stripe is not configured, so paid plans cannot be purchased yet. Set BILLING_PROVIDER and STRIPE_SECRET_KEY.",
-        },
+        { error: "Paddle is not configured. Set PADDLE_API_KEY." },
+        { status: 501 }
+      )
+    }
+    if (provider === "stripe" && !stripeConfigured()) {
+      return NextResponse.json(
+        { error: "Stripe is not configured. Set STRIPE_SECRET_KEY." },
         { status: 501 }
       )
     }
 
     let url: string
     try {
-      url = await createCheckoutSession({
-        userId,
-        email: user?.email ?? "",
-        planId: plan.id,
-        planName: plan.name,
-        price: plan.price,
-      })
+      url =
+        provider === "paddle"
+          ? await createCheckoutUrl({
+              userId,
+              email: user?.email ?? "",
+              planId: plan.id,
+              planName: plan.name,
+            })
+          : await createCheckoutSession({
+              userId,
+              email: user?.email ?? "",
+              planId: plan.id,
+              planName: plan.name,
+              price: plan.price,
+            })
     } catch (err) {
       console.error("checkout session failed", err)
-      return NextResponse.json({ error: "Couldn't start checkout with Stripe" }, { status: 502 })
+      return NextResponse.json({ error: "Couldn't start checkout" }, { status: 502 })
     }
 
-    await logAudit(userId, "billing.checkout_started", "subscription", undefined, { planId: plan.id })
+    await logAudit(userId, "billing.checkout_started", "subscription", undefined, {
+      planId: plan.id,
+      provider,
+    })
     return NextResponse.json({ url, plan: plan.name })
   } catch (error) {
     if (error instanceof z.ZodError) return NextResponse.json({ error: error.issues[0].message }, { status: 400 })
