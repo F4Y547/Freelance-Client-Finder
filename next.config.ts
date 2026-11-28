@@ -48,6 +48,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   // Don't advertise the framework in response headers.
   poweredByHeader: false,
+  experimental: {
+    agentUpgrade: "security",
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
