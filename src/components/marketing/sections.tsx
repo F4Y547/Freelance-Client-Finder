@@ -640,6 +640,7 @@ export function SiteFooter() {
             <ul className="mt-4 space-y-2.5 text-sm text-gray-600">
               <li><a href="/terms" className="hover:text-gray-900">Terms</a></li>
               <li><a href="/privacy" className="hover:text-gray-900">Privacy</a></li>
+              <li><a href="/refund" className="hover:text-gray-900">Refund policy</a></li>
             </ul>
           </nav>
           <nav aria-label="Account links">

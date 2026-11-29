@@ -12,7 +12,7 @@ const WEBHOOK_PATHS = ["/api/webhooks/"]
 
 // Legal pages belong on the marketing host next to the landing page; every
 // other path still crosses to the app host.
-const LANDING_PUBLIC_PATHS = ["/", "/terms", "/privacy"]
+const LANDING_PUBLIC_PATHS = ["/", "/terms", "/privacy", "/refund"]
 
 const DASHBOARD_PATHS = [
   "/dashboard",

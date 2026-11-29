@@ -28,7 +28,7 @@ const sections: { title: string; body: string[] }[] = [
   {
     title: "4. Subscriptions and billing",
     body: [
-      "Paid plans are billed in advance on a recurring monthly basis through Stripe. You can cancel at any time; your plan stays active until the end of the current billing period, after which it reverts to the free plan. Prices may change with at least 30 days' notice. Fees already paid are non-refundable except where required by law.",
+      "Paid plans are billed in advance on a recurring monthly basis through Paddle, our merchant of record. You can cancel at any time; your plan stays active until the end of the current billing period, after which it reverts to the free plan. Prices may change with at least 30 days' notice. Fees already paid are non-refundable except as described in our Refund & Cancellation Policy or where required by law.",
     ],
   },
   {
