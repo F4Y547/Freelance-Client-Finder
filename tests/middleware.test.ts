@@ -208,10 +208,23 @@ describe("host split between landing and app", () => {
     expect(res.headers.get("location")).toBe("https://app.clientfinder.online/dashboard")
   })
 
-  it("keeps the app host root pointing at the dashboard", async () => {
+  it("keeps the app host root public for anonymous visitors", async () => {
     const res = await middleware(hostRequest("/", "app.clientfinder.online"))
+    expect(res.status).toBe(200)
+    expect(res.headers.get("location")).toBeNull()
+  })
+
+  it("sends a signed-in app host visitor to the dashboard", async () => {
+    const token = await new SignJWT({ id: "user-1", email: "a@b.test", ver: 0 })
+      .setProtectedHeader({ alg: "HS256" })
+      .setExpirationTime("1h")
+      .sign(getJwtSecret())
+    const req = new NextRequest(new URL("/", "https://app.clientfinder.online"), {
+      headers: { cookie: `token=${token}` },
+    })
+    const res = await middleware(req)
     expect(res.status).toBe(307)
-    expect(res.headers.get("location")).toBe("https://app.clientfinder.online/dashboard")
+    expect(res.headers.get("location")).toContain("/dashboard")
   })
 
   it("lets the app host serve its auth pages without crossing hosts", async () => {

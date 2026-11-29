@@ -145,7 +145,7 @@ export async function middleware(request: NextRequest) {
   // Host split: the root host only serves the landing page (plus its static
   // assets) and hands every other path to the app host. 307 preserves method
   // and body, so even POST /api/... round-trips correctly. On the app host the
-  // root keeps its historical behaviour of sending people to the dashboard.
+  // root is public for anonymous visitors and sends signed-in users to the dashboard.
   // Apple Pay / domain verification fetches this file directly. Never redirect
   // it between the landing and app hosts.
   if (pathname.startsWith("/.well-known/")) {
@@ -163,7 +163,9 @@ export async function middleware(request: NextRequest) {
     }
     return NextResponse.redirect(new URL(pathname + request.nextUrl.search, APP_ORIGIN), 307)
   }
-  if (pathname === "/") {
+  // The app host root is a public product page for anonymous visitors (it also
+  // serves Paddle's domain review). Signed-in users still go to the dashboard.
+  if (pathname === "/" && request.cookies.get("token")?.value) {
     return NextResponse.redirect(new URL("/dashboard", request.url), 307)
   }
 
