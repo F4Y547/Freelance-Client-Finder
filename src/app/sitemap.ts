@@ -7,12 +7,11 @@ import { LANDING_ORIGIN } from "@/lib/site"
  * crawlers never start on the app host.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
+  const lastModified = new Date()
   return [
-    {
-      url: LANDING_ORIGIN,
-      lastModified: new Date(),
-      changeFrequency: "weekly",
-      priority: 1,
-    },
+    { url: LANDING_ORIGIN, lastModified, changeFrequency: "weekly", priority: 1 },
+    { url: `${LANDING_ORIGIN}/terms`, lastModified, changeFrequency: "monthly", priority: 0.4 },
+    { url: `${LANDING_ORIGIN}/privacy`, lastModified, changeFrequency: "monthly", priority: 0.4 },
+    { url: `${LANDING_ORIGIN}/refund`, lastModified, changeFrequency: "monthly", priority: 0.4 },
   ]
 }

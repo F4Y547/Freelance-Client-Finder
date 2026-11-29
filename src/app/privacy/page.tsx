@@ -28,7 +28,7 @@ const sections: { title: string; body: string[] }[] = [
   {
     title: "4. Subprocessors and transfers",
     body: [
-      "We use vetted subprocessors to deliver the service: a hosting and tunnel provider for the application, Stripe for payments, an email provider for password-reset mail, and an error-monitoring service. Each is bound by contract to process data only on our instructions. Where data crosses borders, we rely on standard contractual clauses or equivalent safeguards.",
+      "We use vetted subprocessors to deliver the service: a hosting provider for the application, Paddle as merchant of record for payments, an email provider for password-reset mail, and an error-monitoring service. Each is bound by contract to process data only on our instructions. Where data crosses borders, we rely on standard contractual clauses or equivalent safeguards.",
     ],
   },
   {
