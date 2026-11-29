@@ -37,6 +37,9 @@ interface LeadDetail {
   revenue: number | null
   notes: string | null
   tags: string[]
+  consentStatus: string
+  consentSource: string | null
+  consentAt: string | null
   createdAt: string
   business: {
     id: string
@@ -459,6 +462,34 @@ export default function LeadDetailPage() {
     } catch {
       setStatus(previous)
       addToast({ title: "Failed to update status", variant: "error" })
+    }
+  }
+
+  const handleConsent = async (consentStatus: "OPTED_IN" | "OPTED_OUT") => {
+    try {
+      const res = await fetch(`/api/leads/${params.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ consentStatus, consentSource: "confirmed-in-clientfinder" }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        addToast({ title: data?.error || "Failed to record consent", variant: "error" })
+        return
+      }
+      // PATCH returns the bare row; reload with relations so the page keeps
+      // rendering the business and opportunity details.
+      const fresh = await fetch(`/api/leads/${params.id}`)
+      if (fresh.ok) setLead((await fresh.json()).lead)
+      addToast({
+        title:
+          consentStatus === "OPTED_IN"
+            ? "Consent recorded — outreach unlocked"
+            : "Marked opted out and added to suppression list",
+        variant: "success",
+      })
+    } catch {
+      addToast({ title: "Failed to record consent", variant: "error" })
     }
   }
 
@@ -1049,6 +1080,43 @@ export default function LeadDetailPage() {
                   <MapPin className="h-4 w-4" />
                   {lead.business.address}
                 </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Recipient consent</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm leading-relaxed text-gray-600">
+                Outreach can only be sent after you confirm this recipient opted in to hear from
+                you. Recording an opt-out also adds the address to your suppression list.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={lead?.consentStatus === "OPTED_IN" ? "default" : "secondary"}>
+                  {lead?.consentStatus === "OPTED_IN"
+                    ? "Opted in"
+                    : lead?.consentStatus === "OPTED_OUT"
+                      ? "Opted out"
+                      : "Not verified"}
+                </Badge>
+                {lead?.consentAt && (
+                  <span className="text-xs text-gray-500">
+                    Recorded {formatDateOnly(lead.consentAt)}
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => handleConsent("OPTED_IN")}>
+                  Confirm opt-in
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => handleConsent("OPTED_OUT")}>
+                  Mark opted out
+                </Button>
+              </div>
+              {lead?.consentSource && (
+                <p className="text-xs text-gray-500">Source: {lead.consentSource}</p>
               )}
             </CardContent>
           </Card>

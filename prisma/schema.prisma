@@ -320,6 +320,10 @@ model Lead {
   notes         String?
   tags          String   @default("[]")
   archived      Boolean  @default(false)
+  // Outreach is blocked until the recipient's consent is recorded by the user.
+  consentStatus String  @default("UNKNOWN")
+  consentSource String?
+  consentAt     DateTime?
   revenue       Float?
   savedAt       DateTime?
   contactedAt   DateTime?

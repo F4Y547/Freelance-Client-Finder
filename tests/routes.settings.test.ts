@@ -40,7 +40,9 @@ async function makeOutreach(userId: string) {
       providerBusinessId: `p-${Math.random()}`,
     },
   })
-  const lead = await db.lead.create({ data: { userId, businessId: business.id } })
+  const lead = await db.lead.create({
+    data: { userId, businessId: business.id, consentStatus: "OPTED_IN" },
+  })
   const outreach = await db.outreach.create({
     data: { leadId: lead.id, subject: "s", body: "b", status: "DRAFT" },
   })

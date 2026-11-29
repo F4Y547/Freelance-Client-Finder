@@ -39,7 +39,9 @@ async function seedBusiness(userId: string, name = "Risk Biz", email: string | n
       providerBusinessId: `${name}-${Math.random()}`,
     },
   })
-  const lead = await db.lead.create({ data: { userId, businessId: business.id, status: "CONTACTED" } })
+  const lead = await db.lead.create({
+    data: { userId, businessId: business.id, status: "CONTACTED", consentStatus: "OPTED_IN" },
+  })
   return { business, lead }
 }
 

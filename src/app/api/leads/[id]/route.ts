@@ -24,6 +24,8 @@ const updateLeadSchema = z.object({
   archived: z.boolean().optional(),
   revenue: z.number().nullable().optional(),
   statusReason: z.string().optional(),
+  consentStatus: z.enum(["UNKNOWN", "OPTED_IN", "OPTED_OUT"]).optional(),
+  consentSource: z.string().trim().max(200).optional(),
 })
 
 export async function GET(
@@ -81,8 +83,27 @@ export async function PATCH(
     if (data.tags) updateData.tags = JSON.stringify(data.tags)
     if (data.archived !== undefined) updateData.archived = data.archived
     if (data.revenue !== undefined) updateData.revenue = data.revenue
+    if (data.consentStatus) {
+      updateData.consentStatus = data.consentStatus
+      updateData.consentAt = new Date()
+      updateData.consentSource = data.consentSource ?? "manual"
+    }
 
     const updated = await db.$transaction(async (tx) => {
+      if (data.consentStatus === "OPTED_OUT") {
+        const business = await tx.business.findUnique({
+          where: { id: lead.businessId },
+          select: { email: true },
+        })
+        if (business?.email) {
+          const email = business.email.toLowerCase()
+          await tx.suppressionList.upsert({
+            where: { userId_email: { userId, email } },
+            create: { userId, email, reason: "Recipient opted out", source: "consent" },
+            update: {},
+          })
+        }
+      }
       if (data.status && data.status !== lead.status) {
         await tx.leadStatusHistory.create({
           data: {

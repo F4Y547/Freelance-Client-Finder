@@ -246,6 +246,16 @@ export async function PATCH(
             { status: 400 }
           )
         }
+        if (lead.consentStatus !== "OPTED_IN") {
+          await releaseClaim()
+          return NextResponse.json(
+            {
+              error:
+                "Recipient consent must be verified before outreach. Record consent on the lead first.",
+            },
+            { status: 400 }
+          )
+        }
         if (lead.business.email) {
           const suppressed = await db.suppressionList.findFirst({
             where: { userId, email: lead.business.email.toLowerCase() },

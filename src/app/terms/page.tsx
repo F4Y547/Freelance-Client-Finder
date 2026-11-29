@@ -16,7 +16,7 @@ const sections: { title: string; body: string[] }[] = [
   {
     title: "2. Acceptable use",
     body: [
-      "You agree not to misuse the service. That means, among other things: you will not send outreach to people who have asked you to stop; you will not use purchased, harvested, or stolen contact lists; you will not send unlawful, deceptive, or abusive messages; and you will not attempt to disrupt or reverse engineer the service. We may suspend accounts that put recipients, other users, or our sending infrastructure at risk.",
+      "You agree not to misuse the service. That means, among other things: you will not send outreach to people who have asked you to stop; you will not use purchased, harvested, or stolen contact lists; you will not send unlawful, deceptive, or abusive messages; and you will not attempt to disrupt or reverse engineer the service. Outreach can only be sent after you record that the recipient opted in to hear from you; marking a recipient as opted out adds their address to your suppression list. We may suspend accounts that put recipients, other users, or our sending infrastructure at risk.",
     ],
   },
   {

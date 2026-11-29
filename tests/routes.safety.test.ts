@@ -66,7 +66,14 @@ async function makeLead(userId: string, overrides: { status?: string; email?: st
       providerBusinessId: `p-${Math.random()}`,
     },
   })
-  return db.lead.create({ data: { userId, businessId: business.id, status: overrides.status ?? "DRAFT" } })
+  return db.lead.create({
+    data: {
+      userId,
+      businessId: business.id,
+      status: overrides.status ?? "DRAFT",
+      consentStatus: "OPTED_IN",
+    },
+  })
 }
 
 describe("bulk lead operations", () => {
@@ -217,7 +224,9 @@ describe("outreach send never fakes delivery", () => {
     const business = await db.business.create({
       data: { name: "No Email Biz", providerId: provider.id, providerBusinessId: `p-${Math.random()}` },
     })
-    const lead = await db.lead.create({ data: { userId: user.id, businessId: business.id } })
+    const lead = await db.lead.create({
+      data: { userId: user.id, businessId: business.id, consentStatus: "OPTED_IN" },
+    })
     const outreach = await db.outreach.create({
       data: { leadId: lead.id, subject: "s", body: "b", status: "DRAFT" },
     })
@@ -252,7 +261,9 @@ describe("suppression list blocks sending", () => {
         providerBusinessId: `p-${Math.random()}`,
       },
     })
-    const lead = await db.lead.create({ data: { userId: user.id, businessId: business.id } })
+    const lead = await db.lead.create({
+      data: { userId: user.id, businessId: business.id, consentStatus: "OPTED_IN" },
+    })
     const outreach = await db.outreach.create({
       data: { leadId: lead.id, subject: "s", body: "b", status: "DRAFT" },
     })
@@ -291,7 +302,9 @@ describe("a dry run never claims delivery", () => {
     const business = await db.business.create({
       data: { name: "Prospect", email, providerId: provider.id, providerBusinessId: "p-dry" },
     })
-    const lead = await db.lead.create({ data: { userId: user.id, businessId: business.id } })
+    const lead = await db.lead.create({
+      data: { userId: user.id, businessId: business.id, consentStatus: "OPTED_IN" },
+    })
     const outreach = await db.outreach.create({
       data: { leadId: lead.id, subject: "s", body: "b", status: "DRAFT" },
     })
@@ -382,7 +395,9 @@ describe("sending never borrows another user's mailbox", () => {
         providerBusinessId: "p-1",
       },
     })
-    const lead = await db.lead.create({ data: { userId: attacker.id, businessId: business.id } })
+    const lead = await db.lead.create({
+      data: { userId: attacker.id, businessId: business.id, consentStatus: "OPTED_IN" },
+    })
     const outreach = await db.outreach.create({
       data: { leadId: lead.id, subject: "s", body: "b", status: "DRAFT" },
     })
@@ -433,7 +448,9 @@ describe("sending never borrows another user's mailbox", () => {
         providerBusinessId: "p-2",
       },
     })
-    const lead = await db.lead.create({ data: { userId: user.id, businessId: business.id } })
+    const lead = await db.lead.create({
+      data: { userId: user.id, businessId: business.id, consentStatus: "OPTED_IN" },
+    })
     const outreach = await db.outreach.create({
       data: { leadId: lead.id, subject: "s", body: "b", status: "DRAFT" },
     })
