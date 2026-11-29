@@ -146,6 +146,12 @@ export async function middleware(request: NextRequest) {
   // assets) and hands every other path to the app host. 307 preserves method
   // and body, so even POST /api/... round-trips correctly. On the app host the
   // root keeps its historical behaviour of sending people to the dashboard.
+  // Apple Pay / domain verification fetches this file directly. Never redirect
+  // it between the landing and app hosts.
+  if (pathname.startsWith("/.well-known/")) {
+    return NextResponse.next()
+  }
+
   const host = requestHost(request)
   // A preview deployment is self-contained: serve its pages and APIs locally.
   if (VERCEL_PREVIEW_HOST && host === VERCEL_PREVIEW_HOST) {
