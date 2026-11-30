@@ -10,7 +10,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 [![Prisma](https://img.shields.io/badge/Prisma-5-2D3748?style=flat-square&logo=prisma&logoColor=white)](https://www.prisma.io)
-[![SQLite](https://img.shields.io/badge/SQLite-3-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://www.sqlite.org)
+[![Postgres](https://img.shields.io/badge/Postgres-18-336791?style=flat-square&logo=postgresql&logoColor=white)](https://neon.tech)
 [![Tests](https://img.shields.io/badge/tests-850%2B_passing-16A34A?style=flat-square&logo=jest&logoColor=white)](#testing)
 
 <h3>Find businesses. Get clients. Grow.</h3>
@@ -127,7 +127,7 @@ flowchart TB
     OUTREACH["Outreach engine<br/>AI provider → template fallback"]
   end
 
-  DB[("SQLite<br/>Prisma ORM")]
+  DB[("Postgres / Neon<br/>Prisma ORM")]
   SCRAPER["Google Maps scraper<br/>Docker · 127.0.0.1:8080"]
   SMTP["SMTP mailbox<br/>AES-256-GCM at rest"]
   STRIPE["Stripe<br/>Checkout · signed webhooks"]
@@ -160,7 +160,7 @@ data model, scoring weights, and security boundaries.
 | :--- | :--- | :--- |
 | Framework | **Next.js 16** (App Router, Turbopack) | Server components, route handlers, and one deployable unit |
 | UI | **React 19**, **Tailwind CSS 4**, **Radix UI**, **Lucide** | Accessible primitives with a utility-first design system |
-| Data | **Prisma 5** + **SQLite** | Typed queries and a zero-ops local database; swap to Postgres for scale |
+| Data | **Prisma 5** + **Postgres (Neon)** | Typed queries with pooled and direct connections for app and migrations |
 | Auth | **jose** JWT in httpOnly cookies, **bcryptjs** | Stateless sessions with server-side revocation |
 | Maps | **Leaflet** + **OpenStreetMap** | Rich map interactions without a paid map key |
 | Scraping | **[gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper)** (Docker) | Proven upstream engine, pinned for reproducibility |
@@ -179,7 +179,7 @@ data model, scoring weights, and security boundaries.
 - **Node.js 20.9+** — Node 22 LTS recommended
 - **npm 10+**
 - **Docker Desktop** — optional, only for the Google Maps scraper
-- No database server required: SQLite ships with the app
+- A Postgres database (a free Neon branch is enough)
 
 ### 1. Clone and install
 
@@ -210,7 +210,8 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 At minimum, set:
 
 ```dotenv
-DATABASE_URL="file:./dev.db"
+DATABASE_URL="postgresql://user:password@host-pooler.region.aws.neon.tech/neondb?sslmode=require"
+DATABASE_URL_UNPOOLED="postgresql://user:password@host.region.aws.neon.tech/neondb?sslmode=require"
 JWT_SECRET="<generated-secret>"
 APP_SECRET="<generated-secret>"
 APP_BASE_URL="http://localhost:3000"
@@ -226,7 +227,8 @@ NEXT_PUBLIC_APP_URL="http://localhost:3000"
 npm run db:push
 ```
 
-This creates `prisma/dev.db` from `prisma/schema.prisma`.
+This applies `prisma/schema.prisma` to the database in `DATABASE_URL`. CI and production
+use `npx prisma migrate deploy` against the committed migrations instead.
 
 ### 4. Start the app
 
@@ -267,7 +269,7 @@ refuses to send outreach rather than silently dropping mail.
 
 | Variable | Required | Purpose |
 | :--- | :---: | :--- |
-| `DATABASE_URL` | ✅ | SQLite file, e.g. `file:./dev.db` |
+| `DATABASE_URL` | ✅ | Pooled Postgres connection string (Neon) |
 | `JWT_SECRET` | ✅ | Signs session tokens; also the fallback encryption key |
 | `APP_SECRET` | Recommended | AES-256-GCM key for stored SMTP passwords |
 | `APP_BASE_URL` | ✅ | Canonical app origin used in auth and reset links |
@@ -323,7 +325,7 @@ gradually, and keep volume modest.
 | `npm run lint` | Run ESLint |
 | `npm test` | Run the Jest suite (62 suites, 850+ tests) |
 | `npm run test:e2e` | Run the Playwright smoke suite against a running app |
-| `npm run db:push` | Apply the Prisma schema to the local SQLite database |
+| `npm run db:push` | Apply the Prisma schema to the configured Postgres database |
 | `npm run db:seed` | Seed skills, services, categories, and mappings |
 | `npm run db:seed:billing` | Seed Free / Pro / Business plans |
 | `npm run db:seed:businesses` | Seed 20 sample businesses |
@@ -337,7 +339,7 @@ gradually, and keep volume modest.
 
 ```text
 .
-├── prisma/                 # Schema, seeds, and local SQLite databases (ignored)
+├── prisma/                 # Schema, migrations and seeds
 ├── public/                 # Logo and product imagery
 ├── docs/                   # Architecture, brand assets, screenshots
 ├── scripts/                # Vendored Google Maps scraper kit
@@ -426,7 +428,7 @@ npm start
 
 Production checklist:
 
-1. Set `DATABASE_URL` to a persistent path and back up the SQLite file regularly.
+1. Set `DATABASE_URL` to your pooled Postgres/Neon URL and run `deploy/backup-db.ps1` on a schedule (requires `pg_dump`).
 2. Set `APP_BASE_URL` and `NEXT_PUBLIC_APP_URL` to the public HTTPS origin.
 3. Set `TRUSTED_PROXY=1` when running behind Cloudflare, and forward `CF-Connecting-IP`.
 4. Register the Stripe webhook at `https://<app-host>/api/webhooks/stripe`.
@@ -436,8 +438,8 @@ Production checklist:
 8. Set `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` for error visibility.
 9. Run `npm test` and `npm run build` before every deploy.
 
-For a Postgres deployment, change the Prisma datasource provider and regenerate the client. The
-schema avoids SQLite-specific types so the move is straightforward.
+Migrations live in `prisma/migrations`; apply them with `npx prisma migrate deploy` before starting
+the app. The datasource uses `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (migrations).
 
 ---
 

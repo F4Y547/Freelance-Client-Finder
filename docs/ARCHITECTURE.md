@@ -1,6 +1,6 @@
 # Architecture
 
-ClientFinder is a single Next.js application with a SQLite database, a local Docker scraper, and
+ClientFinder is a single Next.js application with a Postgres database (Neon), a local Docker scraper, and
 optional integrations for AI, email, billing, and error tracking. This document explains how the
 pieces fit together and where the trust boundaries are.
 
@@ -25,7 +25,7 @@ flowchart LR
   end
 
   subgraph Local["Private / localhost"]
-    DB[("SQLite<br/>prisma/dev.db")]
+    DB[("Postgres / Neon<br/>Prisma")]
     Scraper["google-maps-scraper<br/>127.0.0.1:8080"]
   end
 
@@ -66,9 +66,8 @@ localhost the split is bypassed so development and tests use one origin.
 ### Why one process?
 
 A freelancer's workload is bursty and small. A single Node process keeps deployment, backups, and
-debugging simple. The tradeoff is that in-memory rate limiting and SQLite writes are per-instance;
-horizontal scaling requires a shared rate-limit store and Postgres. The schema avoids
-SQLite-specific column types to keep that migration straightforward.
+debugging simple. Credential rate limits, daily quotas and SMTP secrets live in Postgres so they
+survive restarts and work across instances; only the coarse API limiter is in-memory.
 
 ---
 
@@ -187,7 +186,7 @@ recommended service and suggested pitch. The implementation is in
 sequenceDiagram
   participant U as User
   participant App as Next.js API
-  participant DB as SQLite
+  participant DB as Postgres
   participant S as Scraper (Docker)
   participant N as Nominatim
 
@@ -227,7 +226,7 @@ sequenceDiagram
   participant U as User
   participant App as Next.js API
   participant AI as AI provider (optional)
-  participant DB as SQLite
+  participant DB as Postgres
   participant M as SMTP mailbox
   participant W as Email webhook
 
@@ -277,10 +276,9 @@ Design choices:
 
 ### Known operational limits
 
-- Rate limiting is in-memory and per-process. A multi-instance deployment needs Redis or another
-  shared store.
-- SQLite allows one writer at a time. It is appropriate for a single-instance freelancer tool; use
-  Postgres for a team or multi-tenant deployment.
+- Credential rate limits and daily quotas are database-backed and shared across instances; the
+  coarse 100/min API limiter is still in-memory and per-process.
+- Imported prospects are private (`Business.ownerId`). Scraped catalog rows are shared.
 - Gmail and Outlook OAuth are not implemented. The supported mailbox path is SMTP.
 - The landing/app host split depends on a correct `Host` header from the reverse proxy.
 
@@ -288,10 +286,10 @@ Design choices:
 
 ## 8. Operational notes
 
-- **Backups:** copy `prisma/dev.db` (or the configured SQLite file) on a schedule and before
-  migrations. The file is the entire database.
-- **Migrations:** `prisma db push` is used for the local workflow. For production, switch to
-  `prisma migrate deploy` once the schema is stable.
+- **Backups:** run `deploy/backup-db.ps1` on a schedule and before migrations. It uses `pg_dump`
+  against `DATABASE_URL` and retains the newest archives in `deploy/backups`.
+- **Migrations:** `prisma db push` is convenient locally; CI and production use
+  `prisma migrate deploy` against the committed migrations.
 - **Observability:** set both `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` to capture server and
   browser errors. `SENTRY_DEBUG=1` logs transport results during setup.
 - **Email deliverability:** configure SPF, DKIM, and DMARC before real outreach. Keep volume
