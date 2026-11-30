@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { db } from "@/lib/db"
-import { issuePasswordResetToken, RESET_REQUEST_MESSAGE } from "@/lib/auth"
+import { issuePasswordResetToken, normalizeEmail, RESET_REQUEST_MESSAGE } from "@/lib/auth"
+import { consumeCredentialLimit } from "@/lib/rate-limit"
 import { sendPasswordResetEmail } from "@/lib/email"
 import { getJwtSecret } from "@/lib/jwt"
 import { captureRouteError } from "@/lib/sentry"
@@ -23,6 +24,10 @@ export async function POST(req: Request) {
 
     if (body.token) {
       const data = resetSchema.parse(body)
+
+      if (!(await consumeCredentialLimit("password-reset-token", data.token, 5))) {
+        return NextResponse.json({ error: "Too Many Requests" }, { status: 429 })
+      }
 
       let payload
       try {
@@ -65,6 +70,10 @@ export async function POST(req: Request) {
     }
 
     const data = requestResetSchema.parse(body)
+
+    if (!(await consumeCredentialLimit("password-reset-request", normalizeEmail(data.email), 5))) {
+      return NextResponse.json({ error: "Too Many Requests" }, { status: 429 })
+    }
 
     const issued = await issuePasswordResetToken(data.email)
 

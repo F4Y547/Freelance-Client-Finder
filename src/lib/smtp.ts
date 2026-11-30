@@ -1,5 +1,6 @@
 import crypto from "node:crypto"
 import { getJwtSecret } from "./jwt"
+import { assertPublicHost } from "./net"
 
 /**
  * Per-mailbox SMTP settings with the password sealed at rest.
@@ -43,6 +44,12 @@ export interface SmtpSettings {
   secure: boolean
   user?: string
   pass?: string
+  oauth?: {
+    clientId: string
+    clientSecret: string
+    accessToken: string
+    refreshToken: string
+  }
 }
 
 type StoredSmtpAccount = {
@@ -85,11 +92,24 @@ export function globalSmtpSettings(): SmtpSettings | null {
 
 export async function createSmtpTransport(settings: SmtpSettings) {
   const nodemailer = (await import("nodemailer")).default
+  const auth = settings.oauth
+    ? {
+        type: "OAuth2",
+        user: settings.user,
+        clientId: settings.oauth.clientId,
+        clientSecret: settings.oauth.clientSecret,
+        refreshToken: settings.oauth.refreshToken,
+        accessToken: settings.oauth.accessToken,
+      }
+    : settings.user && settings.pass
+      ? { user: settings.user, pass: settings.pass }
+      : undefined
+
   return nodemailer.createTransport({
     host: settings.host,
     port: settings.port,
     secure: settings.secure,
-    auth: settings.user && settings.pass ? { user: settings.user, pass: settings.pass } : undefined,
+    auth,
   })
 }
 
@@ -100,6 +120,8 @@ export async function createSmtpTransport(settings: SmtpSettings) {
  */
 export async function verifySmtp(settings: SmtpSettings): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
+    // Never open a socket to an internal host on a user's instruction.
+    await assertPublicHost(settings.host)
     const transport = await createSmtpTransport(settings)
     await transport.verify()
     return { ok: true }

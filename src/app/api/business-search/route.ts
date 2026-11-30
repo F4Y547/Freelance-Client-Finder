@@ -23,6 +23,8 @@ const searchSchema = z.object({
 
 import { haversineKm } from "@/lib/format"
 import { toNumberOrNull } from "@/lib/format"
+import { visibleBusinessFilter } from "@/lib/business-visibility"
+import { consumeDailyQuota } from "@/lib/quota"
 
 const MAX_CANDIDATES = 500
 
@@ -40,6 +42,14 @@ async function getUserId() {
 export async function POST(req: Request) {
   const userId = await getUserId()
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const quota = await consumeDailyQuota(userId, "search")
+  if (!quota.allowed) {
+    return NextResponse.json(
+      { error: `Daily search limit reached (${quota.limit}). Upgrade your plan for more searches.` },
+      { status: 429 }
+    )
+  }
 
   try {
     const body = await req.json()
@@ -66,6 +76,9 @@ export async function POST(req: Request) {
     const coords = await resolveCoords(filters.location)
 
     const where: Record<string, unknown> = {
+      // Imported prospects are private; `AND` keeps this separate from the
+      // coordinate OR clause added below.
+      AND: [visibleBusinessFilter(userId)],
       ...(filters.categories && filters.categories.length > 0
         ? { category: { name: { in: filters.categories } } }
         : {}),
@@ -103,6 +116,7 @@ export async function POST(req: Request) {
           {
             id: business.id,
             name: business.name,
+            category: business.category?.name,
             website: business.website,
             phone: business.phone,
             email: business.email,

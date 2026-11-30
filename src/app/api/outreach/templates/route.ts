@@ -18,8 +18,8 @@ async function getUserId() {
 
 const templateSchema = z.object({
   name: z.string().min(1).max(100),
-  subject: z.string().min(1),
-  body: z.string().min(1),
+  subject: z.string().min(1).max(200),
+  body: z.string().min(1).max(20_000),
   type: z.enum(["INITIAL", "FOLLOWUP_1", "FOLLOWUP_2", "MEETING", "PORTFOLIO", "AUDIT", "REDESIGN", "SEO"]),
 })
 

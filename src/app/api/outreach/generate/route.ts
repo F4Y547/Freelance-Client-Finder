@@ -5,11 +5,12 @@ import { z } from "zod"
 import { db } from "@/lib/db"
 import { generateOutreach } from "@/lib/ai"
 import { captureRouteError } from "@/lib/sentry"
+import { consumeDailyQuota } from "@/lib/quota"
 
 const generateSchema = z.object({
   leadId: z.string(),
   tone: z.enum(["professional", "friendly", "casual"]).default("professional"),
-  language: z.string().optional(),
+  language: z.string().max(50).optional(),
 })
 
 async function getUserId() {
@@ -75,6 +76,14 @@ export async function POST(req: Request) {
     })
     if (existingDraft) {
       return NextResponse.json({ outreach: existingDraft, existing: true })
+    }
+
+    const quota = await consumeDailyQuota(userId, "ai")
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: `Daily AI draft limit reached (${quota.limit}). Upgrade your plan or use templates.` },
+        { status: 429 }
+      )
     }
 
     const outreach = await generateOutreach({

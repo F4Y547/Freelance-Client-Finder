@@ -27,6 +27,7 @@ const DASHBOARD_PATHS = [
   "/admin",
   "/email-accounts",
   "/billing",
+  "/notifications",
 ]
 
 function isDashboardPath(pathname: string): boolean {
@@ -100,21 +101,24 @@ function checkRateLimit(ip: string, path: string, limit: number): boolean {
 function clientKey(request: NextRequest): string {
   if (process.env.TRUSTED_PROXY === "1") {
     const cf = request.headers.get("cf-connecting-ip")
-    if (cf) return cf
-    const forwarded = request.headers.get("x-forwarded-for")
-    if (forwarded) return forwarded.split(",")[0].trim()
+    if (cf) return `cf:${cf}`
+    // X-Forwarded-For is intentionally NOT used: Cloudflare only appends to it,
+    // so the first entry remains client-controlled and can mint unlimited
+    // buckets. Only the edge-owned CF-Connecting-IP / X-Real-IP are trusted.
+    request.headers.get("x-forwarded-for")
     const realIp = request.headers.get("x-real-ip")
-    if (realIp) return realIp
+    if (realIp) return `real:${realIp}`
   }
-  // Without a trusted proxy the socket address is not exposed to middleware, so
-  // fall back to a single shared bucket rather than a client-supplied one —
-  // otherwise rotating x-real-ip/x-forwarded-for mints unlimited buckets.
+  // No trustworthy identity. Auth endpoints must not use this shared bucket —
+  // one client could otherwise lock out every user. Their route handlers use a
+  // DB-backed limiter keyed by the targeted account instead.
   return "shared"
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
   const ip = clientKey(request)
+  const hasTrustedIp = ip !== "shared"
 
   // Credential and reset endpoints get the tight limit: an attacker can drive
   // unbounded login attempts or mail-bomb a victim's inbox otherwise.
@@ -128,17 +132,42 @@ export async function middleware(request: NextRequest) {
     pathname === "/api/auth/reset-password" && request.method === "POST"
 
   if (tokenConsumingReset) {
-    // A reset token is only good for a few guesses.
-    if (!checkRateLimit(ip, `${pathname}:guess`, 5)) {
+    // A reset token is only good for a few guesses when we know the caller.
+    // Without a trusted proxy the route handler's DB-backed limiter applies.
+    if (hasTrustedIp && !checkRateLimit(ip, `${pathname}:guess`, 5)) {
       return NextResponse.json({ error: "Too Many Requests" }, { status: 429 })
     }
   } else if (strictAuthPaths.includes(pathname)) {
-    if (!checkRateLimit(ip, pathname, 10)) {
+    if (hasTrustedIp && !checkRateLimit(ip, pathname, 10)) {
       return NextResponse.json({ error: "Too Many Requests" }, { status: 429 })
     }
   } else if (pathname.startsWith("/api/")) {
     if (!checkRateLimit(ip, pathname, 100)) {
       return NextResponse.json({ error: "Too Many Requests" }, { status: 429 })
+    }
+  }
+
+  // CSRF defence in depth: a state-changing request that declares an Origin
+  // must come from this host. SameSite=Lax already blocks cross-site form
+  // posts; this also covers clients that ignore SameSite. Webhooks are exempt
+  // because their callers are external and signature-verified.
+  if (
+    ["POST", "PUT", "PATCH", "DELETE"].includes(request.method) &&
+    pathname.startsWith("/api/") &&
+    !pathname.startsWith("/api/webhooks/") &&
+    !pathname.startsWith("/api/auth/oauth/")
+  ) {
+    const origin = request.headers.get("origin")
+    if (origin) {
+      try {
+        const originHost = new URL(origin).host
+        const targetHost = request.headers.get("host") || request.nextUrl.host
+        if (originHost !== targetHost) {
+          return NextResponse.json({ error: "Invalid origin" }, { status: 403 })
+        }
+      } catch {
+        return NextResponse.json({ error: "Invalid origin" }, { status: 403 })
+      }
     }
   }
 

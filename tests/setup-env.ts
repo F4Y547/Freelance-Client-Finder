@@ -13,3 +13,9 @@ Object.assign(process.env, {
   // so a real AI key in the shell/environment can never be called from jest.
   AI_PROVIDER: "off",
 })
+
+// Optional integration coverage for the distributed limiter/queue. CI supplies
+// TEST_REDIS_URL; local runs without Redis keep the database fallback.
+if (process.env.TEST_REDIS_URL) {
+  process.env.REDIS_URL = process.env.TEST_REDIS_URL
+}

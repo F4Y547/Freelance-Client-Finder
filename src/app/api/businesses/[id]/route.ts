@@ -4,6 +4,7 @@ import { cookies } from "next/headers"
 import { db } from "@/lib/db"
 import { calculateOpportunityScore } from "@/lib/scoring"
 import { toNumberOrNull } from "@/lib/format"
+import { visibleBusinessFilter } from "@/lib/business-visibility"
 
 async function getUserId() {
   const cookieStore = await cookies()
@@ -25,8 +26,8 @@ export async function GET(
 
   const { id } = await params
 
-  const business = await db.business.findUnique({
-    where: { id },
+  const business = await db.business.findFirst({
+    where: { id, ...visibleBusinessFilter(userId) },
     include: {
       category: true,
       observations: true,
@@ -57,6 +58,7 @@ export async function GET(
       {
         id: business.id,
         name: business.name,
+        category: business.category?.name,
         website: business.website,
         phone: business.phone,
         email: business.email,

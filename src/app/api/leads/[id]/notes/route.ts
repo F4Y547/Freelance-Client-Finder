@@ -43,6 +43,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
   }
   if (typeof body?.notes !== "string") return NextResponse.json({ error: "Notes must be a string" }, { status: 400 })
+  if (body.notes.length > 20_000) return NextResponse.json({ error: "Note is too long" }, { status: 400 })
   const timestamp = new Date().toISOString()
   const entry = `[${timestamp}] ${body.notes}`
   const existing = lead.notes || ""

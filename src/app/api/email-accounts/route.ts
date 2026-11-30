@@ -6,6 +6,7 @@ import { db } from "@/lib/db"
 import { emailAccountPublicSelect } from "@/lib/email"
 import { encryptSecret, verifySmtp } from "@/lib/smtp"
 import { captureRouteError } from "@/lib/sentry"
+import { assertPublicHost, UnsafeHostError } from "@/lib/net"
 
 async function getUserId() {
   const cookieStore = await cookies()
@@ -85,6 +86,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "That mailbox is already connected" }, { status: 409 })
     }
 
+    // Reject private/link-local hosts before opening any socket: verification
+    // must not become an internal port scanner.
+    try {
+      await assertPublicHost(input.host)
+    } catch (error) {
+      if (error instanceof UnsafeHostError) {
+        return NextResponse.json(
+          { error: "SMTP host must be a public hostname or IP address" },
+          { status: 422 }
+        )
+      }
+      throw error
+    }
+
     // Connect for real before saving: a wrong host/password would otherwise
     // look connected and fail on the first outreach send.
     const check = await verifySmtp({
@@ -95,8 +110,9 @@ export async function POST(req: Request) {
       pass: input.pass,
     })
     if (!check.ok) {
+      // Do not echo the transport's socket error: it leaks internal topology.
       return NextResponse.json(
-        { error: `Couldn't reach that SMTP server: ${check.error}` },
+        { error: "Couldn't reach that SMTP server. Check the host, port and credentials." },
         { status: 422 }
       )
     }

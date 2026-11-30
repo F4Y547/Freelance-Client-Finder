@@ -160,19 +160,19 @@ describe("the webhook is authenticated, replay-protected, and idempotent", () =>
 describe("the daily send cap uses the user's own timezone", () => {
   const text = ROUTE("outreach", "[id]", "route.ts")
   it("derives the quota day from the configured timezone", () => {
-    expect(text).toContain("startOfDayInTimezone")
+    expect(text).toContain("timeZone: sendTimezone")
     expect(text).not.toMatch(/todayStart\.setHours\(0, 0, 0, 0\)/)
   })
 })
 
 describe("a scoring input can never crash the request", () => {
   it("discover passes JSON where the scorer expects JSON", () => {
-    expect(ROUTE("campaigns", "[id]", "discover", "route.ts")).toContain(
-      "JSON.stringify(categories)"
-    )
-    expect(ROUTE("campaigns", "[id]", "discover", "route.ts")).not.toContain(
-      "categories.join(\",\")"
-    )
+    // Discovery logic lives in a shared engine so the HTTP route and the
+    // background worker use exactly the same code path.
+    const engine = LIB("campaign-engine.ts")
+    expect(engine).toContain("JSON.stringify(categories)")
+    expect(engine).not.toContain("categories.join(\",\")")
+    expect(ROUTE("campaigns", "[id]", "discover", "route.ts")).toContain("runCampaignDiscovery")
   })
 
   it("scoring tolerates a malformed targetCategories value", () => {

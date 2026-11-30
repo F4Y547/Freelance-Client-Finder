@@ -7,7 +7,7 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "postinstall": "prisma skills sync || exit 0",
+    "postinstall": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:billing": "tsx prisma/seed-billing.ts",
@@ -16,7 +16,8 @@
     "scraper:down": "docker compose down",
     "scraper:status": "curl -s http://localhost:8080/api/v1/jobs",
     "test": "jest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "worker": "tsx scripts/worker.ts"
   },
   "dependencies": {
     "@paddle/paddle-node-sdk": "^3.12.0",
@@ -38,6 +39,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
+    "ioredis": "^5.11.1",
     "jose": "^6.2.12",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.43.0",

@@ -8,6 +8,8 @@ import {
   parseCsvLine as parseScraperCsvLine,
   splitCsvRecords,
 } from "@/lib/scraper/parse"
+import { IMPORT_PROVIDER_ID } from "@/lib/business-visibility"
+import { consumeDailyQuota } from "@/lib/quota"
 
 async function getUserId() {
   const cookieStore = await cookies()
@@ -23,9 +25,9 @@ async function getUserId() {
 const importSchema = z.object({ csvData: z.string().min(1).max(2_000_000) })
 const MAX_ROWS = 1000
 
-function businessKey(name: string, email: string | null, website: string | null, phone: string | null): string {
+function businessKey(userId: string, name: string, email: string | null, website: string | null, phone: string | null): string {
   const basis = (website || email || phone || name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
-  return `import-${basis}`
+  return `${userId}:import-${basis}`
 }
 
 function normalizeIdentity(value: string | null): string | null {
@@ -35,6 +37,7 @@ function normalizeIdentity(value: string | null): string | null {
 }
 
 async function findExistingBusiness(
+  userId: string,
   name: string,
   email: string | null,
   website: string | null,
@@ -47,7 +50,8 @@ async function findExistingBusiness(
   if (identifiers.length > 0) {
     const candidates = await db.business.findMany({
       where: {
-        providerId: "import",
+        providerId: IMPORT_PROVIDER_ID,
+        ownerId: userId,
         OR: identifiers.map((value) => ({
           OR: [
             { website: { contains: value } },
@@ -56,7 +60,7 @@ async function findExistingBusiness(
           ],
         })),
       },
-      select: { id: true, website: true, email: true, phone: true },
+      select: { id: true, website: true, email: true, phone: true, ownerId: true },
       // Deterministic window: without an order the same file could match a
       // different candidate (or none) on a re-import and create a duplicate.
       orderBy: { createdAt: "asc" },
@@ -73,7 +77,11 @@ async function findExistingBusiness(
   }
 
   return db.business.findFirst({
-    where: { providerId: "import", providerBusinessId: businessKey(name, email, website, phone) },
+    where: {
+      providerId: IMPORT_PROVIDER_ID,
+      ownerId: userId,
+      providerBusinessId: businessKey(userId, name, email, website, phone),
+    },
     select: { id: true },
   })
 }
@@ -98,6 +106,14 @@ export async function POST(req: Request) {
     if (lines.length < 2) return NextResponse.json({ error: "CSV must have a header row and at least one data row" }, { status: 400 })
     if (lines.length - 1 > MAX_ROWS) {
       return NextResponse.json({ error: `CSV is limited to ${MAX_ROWS} rows` }, { status: 400 })
+    }
+
+    const quota = await consumeDailyQuota(userId, "lead", lines.length - 1)
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: `Daily lead limit reached (${quota.limit}). Upgrade your plan for more saved leads.` },
+        { status: 429 }
+      )
     }
 
     await db.businessProvider.upsert({
@@ -139,12 +155,22 @@ export async function POST(req: Request) {
         Object.entries(provided).filter(([, value]) => value !== null)
       )
 
-      const providerBusinessId = businessKey(name, email, website, phone)
-      const existing = await findExistingBusiness(name, email, website, phone)
+      const providerBusinessId = businessKey(userId, name, email, website, phone)
+      const existing = await findExistingBusiness(userId, name, email, website, phone)
       const business = existing
-        ? await db.business.update({ where: { id: existing.id }, data: changes })
+        ? // The extra ownerId predicate is a second line of defence: a row that
+          // somehow loses its owner must never be mutated by another account.
+          await db.business.update({
+            where: { id: existing.id, ownerId: userId },
+            data: changes,
+          })
         : await db.business.create({
-            data: { ...provided, providerId: "import", providerBusinessId },
+            data: {
+              ...provided,
+              providerId: IMPORT_PROVIDER_ID,
+              providerBusinessId,
+              ownerId: userId,
+            },
           })
 
       const existingLead = await db.lead.findFirst({ where: { userId, businessId: business.id } })

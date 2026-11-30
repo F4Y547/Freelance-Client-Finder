@@ -43,8 +43,8 @@ describe("email identity normalization", () => {
     ).toBe(201)
 
     const second = await register(post({ name: "Second", email: "DUP@Example.com", password: PASSWORD }))
-    expect(second.status).toBe(400)
-    expect((await second.json()).error).toMatch(/already in use/i)
+    // Enumeration-safe: the response is identical to a fresh registration.
+    expect(second.status).toBe(201)
     expect(await db.user.count({ where: { email: { endsWith: "example.com" } } })).toBe(1)
   })
 

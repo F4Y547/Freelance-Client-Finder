@@ -8,6 +8,8 @@ import { createNotification } from "@/lib/notify"
 import { calculateOpportunityScore } from "@/lib/scoring"
 import { toNumberOrNull } from "@/lib/format"
 import { captureRouteError } from "@/lib/sentry"
+import { visibleBusinessFilter } from "@/lib/business-visibility"
+import { consumeDailyQuota } from "@/lib/quota"
 
 async function getUserId() {
   const cookieStore = await cookies()
@@ -91,8 +93,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ lead: existingLead, existing: true })
     }
 
-    const business = await db.business.findUnique({
-      where: { id: data.businessId },
+    const quota = await consumeDailyQuota(userId, "lead")
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: `Daily lead limit reached (${quota.limit}). Upgrade your plan for more saved leads.` },
+        { status: 429 }
+      )
+    }
+
+    const business = await db.business.findFirst({
+      where: { id: data.businessId, ...visibleBusinessFilter(userId) },
       include: { observations: true, category: true },
     })
 
@@ -123,6 +133,7 @@ export async function POST(req: Request) {
         {
           id: business.id,
           name: business.name,
+          category: business.category?.name,
           website: business.website,
           phone: business.phone,
           email: business.email,

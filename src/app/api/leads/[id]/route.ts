@@ -19,11 +19,11 @@ async function getUserId() {
 
 const updateLeadSchema = z.object({
   status: z.enum(LEAD_STATUSES).optional(),
-  notes: z.string().optional(),
-  tags: z.array(z.string()).optional(),
+  notes: z.string().max(20_000).optional(),
+  tags: z.array(z.string().max(50)).max(50).optional(),
   archived: z.boolean().optional(),
   revenue: z.number().nullable().optional(),
-  statusReason: z.string().optional(),
+  statusReason: z.string().max(500).optional(),
 })
 
 export async function GET(

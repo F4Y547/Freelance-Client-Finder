@@ -36,6 +36,8 @@ model User {
   auditLogs            AuditLog[]
   subscription         Subscription?
   scrapeJobs           ScrapeJob[]
+  // Prospect rows imported from a user's CSV are private to that user.
+  importedBusinesses   Business[]
 }
 
 model FreelancerProfile {
@@ -215,10 +217,13 @@ model Business {
   sourceUrl         String?
   retrievedAt       DateTime?
   lastVerifiedAt    DateTime?
+  // Set only for providerId = "import". Null means the public scraped catalog.
+  ownerId           String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   provider     BusinessProvider?   @relation(fields: [providerId], references: [id])
+  owner        User?               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   category     BusinessCategory?   @relation(fields: [categoryId], references: [id])
   observations BusinessObservation[]
   opportunities Opportunity[]
@@ -228,6 +233,8 @@ model Business {
   @@index([categoryId])
   @@index([city, region, country])
   @@index([latitude, longitude])
+  @@index([ownerId])
+  @@index([providerId, ownerId])
 }
 
 model BusinessObservation {
@@ -256,6 +263,8 @@ model Opportunity {
   suggestedPitch    String?
   score             Float?
   scoreBreakdown    String?
+  // Structured AI/rule qualification result; always labelled with its source.
+  aiQualification   String?
   priority          String   @default("MEDIUM")
   recommendedService String?
   status            String   @default("NEW")
@@ -287,6 +296,10 @@ model Campaign {
   status                String   @default("DRAFT")
   startDate             DateTime?
   endDate               DateTime?
+  // Recurring discovery: NONE | DAILY | WEEKLY | MONTHLY. nextRunAt is the
+  // next time the worker should enqueue this campaign's discovery run.
+  recurringInterval     String   @default("NONE")
+  nextRunAt             DateTime?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -295,6 +308,7 @@ model Campaign {
   leads       Lead[]
 
   @@index([userId])
+  @@index([nextRunAt])
 }
 
 model ScrapeJob {
@@ -485,6 +499,26 @@ model SuppressionList {
 
   @@unique([userId, email])
   @@index([userId])
+}
+
+// Shared, database-backed counters for credential endpoints. Middleware runs
+// in the Edge runtime and cannot use Prisma, so the authoritative limiter lives
+// in the route handlers and survives multiple app instances.
+model RateLimitCounter {
+  key         String
+  windowStart DateTime
+  count       Int      @default(1)
+
+  @@unique([key, windowStart])
+  @@index([windowStart])
+}
+
+// Per-user, per-day plan quotas (discovery, saved leads, AI drafts).
+model UsageCounter {
+  key       String   @id
+  count     Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model AuditLog {

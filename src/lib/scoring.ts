@@ -2,6 +2,7 @@
 interface BusinessData {
   id: string
   name: string
+  category?: string | null
   website: string | null
   phone: string | null
   email: string | null
@@ -45,6 +46,47 @@ interface OpportunityResult {
   suggestedPitch: string | null
 }
 
+// A small synonym map keeps the scorer domain-agnostic: a designer, SEO
+// consultant or photographer is scored by their own services, not by whether
+// they happen to be a web developer.
+const DOMAIN_TERMS: Record<string, string[]> = {
+  web: ["website", "web", "wordpress", "react", "next", "php", "laravel", "shopify", "webflow", "site"],
+  design: ["design", "designer", "ui", "ux", "brand", "logo", "figma", "graphic"],
+  seo: ["seo", "search", "ranking", "visibility"],
+  marketing: ["marketing", "ads", "social", "campaign"],
+  media: ["photo", "photography", "video", "media", "film"],
+  writing: ["writing", "copy", "content", "copywriting"],
+  app: ["app", "mobile", "software", "application"],
+}
+
+function termsFor(value: string): Set<string> {
+  const terms = new Set<string>()
+  for (const raw of value.toLowerCase().split(/[^a-z0-9+#.]+/)) {
+    if (!raw || raw.length < 2) continue
+    terms.add(raw)
+    for (const [domain, aliases] of Object.entries(DOMAIN_TERMS)) {
+      if (aliases.some((alias) => raw.includes(alias) || alias.includes(raw))) terms.add(domain)
+    }
+  }
+  return terms
+}
+
+function businessTerms(business: BusinessData): Set<string> {
+  const terms = termsFor([business.category, business.name].filter(Boolean).join(" "))
+  for (const observation of business.observations || []) {
+    for (const term of termsFor(observation.type)) terms.add(term)
+  }
+  return terms
+}
+
+function offerTerms(freelancer: FreelancerProfile): string[] {
+  const terms = new Set<string>()
+  for (const offer of [...freelancer.skills, ...freelancer.services]) {
+    for (const term of termsFor(offer.name)) terms.add(term)
+  }
+  return [...terms]
+}
+
 function calculateServiceRelevance(business: BusinessData, freelancer: FreelancerProfile): { score: number; evidence: string[] } {
   let score = 0
   const evidence: string[] = []
@@ -59,27 +101,41 @@ function calculateServiceRelevance(business: BusinessData, freelancer: Freelance
     // A malformed value should not break scoring; fall back to matching nothing.
     categories = []
   }
+  const businessText = [business.category, business.name].filter(Boolean).join(" ").toLowerCase()
   const categoryMatch = categories.some(
-    (cat) => business.name.toLowerCase().includes(cat.toLowerCase())
+    (cat) => cat.trim().length > 0 && businessText.includes(cat.trim().toLowerCase())
   )
   if (categoryMatch) {
     score += 15
     evidence.push("Business category matches freelancer targeting preferences")
   }
 
-  const hasWebsite = !!business.website
-  const hasWebDevSkill = freelancer.skills.some((s) =>
-    ["Web Development", "WordPress", "React", "Next.js", "PHP", "Laravel", "Shopify"].includes(s.name)
-  )
-  if (!hasWebsite && hasWebDevSkill) {
+  const terms = businessTerms(business)
+  const overlap = offerTerms(freelancer).filter((term) => terms.has(term))
+  if (overlap.length > 0) {
     score += 15
-    evidence.push("No website found - strong web development opportunity")
-  } else if (hasWebsite && hasWebDevSkill) {
-    score += 8
-    evidence.push("Has website - potential redesign or improvement opportunity")
+    evidence.push(`Service fit detected: ${overlap.slice(0, 4).join(", ")}`)
+  } else if (freelancer.skills.length + freelancer.services.length > 0) {
+    score += 5
+    evidence.push("General service fit - no direct category overlap")
   }
 
   return { score: Math.min(score, 30), evidence }
+}
+
+/** Website-analysis observations carry a JSON payload with real findings. */
+function websiteAnalysis(business: BusinessData): { score: number; opportunities: string[] } {
+  let score = 100
+  const opportunities: string[] = []
+  for (const observation of business.observations || []) {
+    if (observation.type !== "WEBSITE_ANALYSIS" || observation.confidence < 0.5) continue
+    try {
+      const parsed = JSON.parse(observation.evidence) as { score?: number; opportunities?: string[] }
+      if (typeof parsed.score === "number") score = Math.min(score, parsed.score)
+      if (Array.isArray(parsed.opportunities)) opportunities.push(...parsed.opportunities.slice(0, 4))
+    } catch {}
+  }
+  return { score, opportunities }
 }
 
 function calculateNeedSignals(business: BusinessData): { score: number; evidence: string[] } {
@@ -102,6 +158,12 @@ function calculateNeedSignals(business: BusinessData): { score: number; evidence
   if (hasDesignNeed) {
     score += 6
     evidence.push("Design improvement signals detected")
+  }
+
+  const analysis = websiteAnalysis(business)
+  if (analysis.opportunities.length > 0 && analysis.score < 70) {
+    score += 6
+    evidence.push(`Website analysis found: ${analysis.opportunities[0]}`)
   }
 
   if (score === 0) {
@@ -207,9 +269,14 @@ function calculateWebsiteSignals(business: BusinessData): { score: number; evide
 
   const observations = business.observations || []
   const techIssues = observations.filter((o) => o.type === "TECHNICAL" && o.confidence > 0.6)
-  if (techIssues.length > 0) {
+  const analysis = websiteAnalysis(business)
+  if (techIssues.length > 0 || (analysis.opportunities.length > 0 && analysis.score < 70)) {
     score += 5
-    evidence.push(`${techIssues.length} technical issues detected`)
+    evidence.push(
+      techIssues.length > 0
+        ? `${techIssues.length} technical issues detected`
+        : "Website analysis detected improvement opportunities"
+    )
   } else {
     score += 2
   }
@@ -246,28 +313,21 @@ function getRecommendedService(
   business: BusinessData,
   freelancer: FreelancerProfile
 ): string | null {
-  const hasWebsite = !!business.website
-  const hasWebDev = freelancer.services.some((s) =>
-    ["New WordPress Website", "React Web Application", "Next.js Website", "Custom Web Application"].includes(s.name)
-  )
+  if (freelancer.services.length === 0) return null
 
-  if (!hasWebsite && hasWebDev) {
-    return "New WordPress Website"
-  }
-
-  if (hasWebsite) {
-    const hasRedesign = freelancer.services.some((s) =>
-      ["WordPress Redesign", "Website Redesign"].includes(s.name)
-    )
-    if (hasRedesign) return "Website Redesign"
-
-    const hasSeo = freelancer.services.some((s) =>
-      ["Local SEO", "Technical SEO", "SEO Audit"].includes(s.name)
-    )
-    if (hasSeo) return "Local SEO"
-  }
-
-  return freelancer.services[0]?.name || null
+  // Recommend the service that best fits the observed business, using the
+  // same domain terms as relevance scoring. A user is never recommended a
+  // service they did not offer.
+  const terms = businessTerms(business)
+  const ranked = freelancer.services
+    .map((service) => ({
+      name: service.name,
+      matches: termsFor(service.name).size > 0
+        ? [...termsFor(service.name)].filter((term) => terms.has(term)).length
+        : 0,
+    }))
+    .sort((a, b) => b.matches - a.matches)
+  return ranked[0].name
 }
 
 function generateSuggestedPitch(

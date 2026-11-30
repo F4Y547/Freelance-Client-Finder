@@ -46,6 +46,7 @@ describe("settings API contract", () => {
       "dailySendLimit",
       "enableAutoFollowUp",
       "followUpDelays",
+      "notificationPrefs",
       "sendingEndTime",
       "sendingStartTime",
       "timezone",

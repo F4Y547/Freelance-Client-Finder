@@ -133,11 +133,31 @@ describe("session version enforcement", () => {
 })
 
 describe("rate limiting", () => {
-  it("blocks repeated login attempts from one client", async () => {
-    const make = async () => middleware(request("/api/auth/login"))
+  it("does not lock out every user through a shared login bucket", async () => {
+    // With no trusted proxy there is no reliable client identity. The
+    // authoritative limiter is DB-backed in the auth route handlers; middleware
+    // must never apply a global counter to credential endpoints.
     const statuses: number[] = []
-    for (let i = 0; i < 12; i++) statuses.push((await make()).status)
-    expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0)
+    for (let i = 0; i < 12; i++) statuses.push((await middleware(request("/api/auth/login"))).status)
+    expect(statuses).not.toContain(429)
+  })
+
+  it("limits login attempts when a trusted proxy supplies the client IP", async () => {
+    const previous = process.env.TRUSTED_PROXY
+    process.env.TRUSTED_PROXY = "1"
+    try {
+      const statuses: number[] = []
+      for (let i = 0; i < 12; i++) {
+        const req = new NextRequest(new URL("/api/auth/login", "http://localhost:3000"), {
+          headers: { "cf-connecting-ip": "203.0.113.7" },
+        })
+        statuses.push((await middleware(req)).status)
+      }
+      expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0)
+    } finally {
+      if (previous === undefined) delete process.env.TRUSTED_PROXY
+      else process.env.TRUSTED_PROXY = previous
+    }
   })
 
   it("rate limits api traffic", async () => {

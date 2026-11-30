@@ -67,20 +67,27 @@ async function saveSubscription(event: EventEntity) {
     return // Older or duplicate delivery — Paddle does not guarantee ordering.
   }
 
+  // Only the signed price ids in server configuration map to a paid plan;
+  // customData comes from the client-side checkout and must not be trusted.
   const priceId =
     stringValue(data.items?.[0]?.priceId) ?? stringValue(data.items?.[0]?.price?.id) ?? ""
-  let planName = planNameForPriceId(priceId)
-  if (!planName) {
-    const customPlan = stringValue(data.customData?.planName)
-    if (customPlan) planName = customPlan
-  }
+  const planName = planNameForPriceId(priceId)
   const plan = await db.billingPlan.findFirst({ where: { name: planName ?? "FREE" } })
   if (!plan) {
     console.warn("[paddle-webhook] unknown plan for price", priceId)
     return
   }
 
-  const canceled = data.status === "canceled"
+  const rawStatus = (data.status || "").toLowerCase()
+  const canceled = rawStatus === "canceled"
+  const entitled = (rawStatus === "active" || rawStatus === "trialing") && planName !== null
+  const subscriptionStatus = canceled
+    ? "CANCELED"
+    : rawStatus === "paused"
+      ? "PAUSED"
+      : entitled
+        ? "ACTIVE"
+        : "PAST_DUE"
   const scheduledCancel =
     data.scheduledChange?.action === "cancel"
       ? data.scheduledChange.effectiveAt
@@ -97,7 +104,7 @@ async function saveSubscription(event: EventEntity) {
     where: { userId: user.id },
     update: {
       planId: plan.id,
-      status: canceled ? "CANCELED" : "ACTIVE",
+      status: subscriptionStatus,
       currentPeriodStart: new Date(period?.startsAt ?? data.createdAt),
       currentPeriodEnd: new Date(period?.endsAt ?? data.nextBilledAt ?? data.createdAt),
       cancelAt: canceled ? new Date() : scheduledCancel,
@@ -108,7 +115,7 @@ async function saveSubscription(event: EventEntity) {
     create: {
       userId: user.id,
       planId: plan.id,
-      status: canceled ? "CANCELED" : "ACTIVE",
+      status: subscriptionStatus,
       currentPeriodStart: new Date(period?.startsAt ?? data.createdAt),
       currentPeriodEnd: new Date(period?.endsAt ?? data.nextBilledAt ?? data.createdAt),
       cancelAt: canceled ? new Date() : scheduledCancel,
@@ -121,7 +128,7 @@ async function saveSubscription(event: EventEntity) {
   await db.user.update({
     where: { id: user.id },
     data: {
-      plan: canceled ? "FREE" : plan.name,
+      plan: entitled ? plan.name : "FREE",
       ...(stringValue(data.customerId) ? { paddleCustomerId: data.customerId } : {}),
     },
   })

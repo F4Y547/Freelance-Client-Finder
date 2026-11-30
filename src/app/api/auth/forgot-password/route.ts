@@ -3,6 +3,8 @@ import { z } from "zod"
 import { issuePasswordResetToken, RESET_REQUEST_MESSAGE } from "@/lib/auth"
 import { sendPasswordResetEmail } from "@/lib/email"
 import { captureRouteError } from "@/lib/sentry"
+import { consumeCredentialLimit } from "@/lib/rate-limit"
+import { normalizeEmail } from "@/lib/auth"
 
 const requestSchema = z.object({
   email: z.string().trim().email(),
@@ -12,6 +14,10 @@ export async function POST(req: Request) {
   try {
     const body = await req.json()
     const { email } = requestSchema.parse(body)
+
+    if (!(await consumeCredentialLimit("password-reset-request", normalizeEmail(email), 5))) {
+      return NextResponse.json({ error: "Too Many Requests" }, { status: 429 })
+    }
 
     const issued = await issuePasswordResetToken(email)
 

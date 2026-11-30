@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs"
 import { z } from "zod"
 import { db } from "@/lib/db"
 import { findUserByEmail, normalizeEmail } from "@/lib/auth"
+import { consumeCredentialLimit } from "@/lib/rate-limit"
 import { captureRouteError } from "@/lib/sentry"
 
 const registerSchema = z.object({
@@ -17,9 +18,16 @@ export async function POST(req: Request) {
     const { name, email, password } = registerSchema.parse(body)
     const normalizedEmail = normalizeEmail(email)
 
+    if (!(await consumeCredentialLimit("register", normalizedEmail, 5))) {
+      return NextResponse.json({ error: "Too Many Requests" }, { status: 429 })
+    }
+
     const existingUser = await findUserByEmail(normalizedEmail)
     if (existingUser) {
-      return NextResponse.json({ error: "Email already in use" }, { status: 400 })
+      // Do not confirm which addresses are registered: the same response is
+      // returned for a new account and an existing one. A real signup email
+      // would go here in a deployment with transactional mail configured.
+      return NextResponse.json({ success: true }, { status: 201 })
     }
 
     const passwordHash = await bcrypt.hash(password, 12)

@@ -7,6 +7,7 @@ import { createNotification } from "@/lib/notify"
 import { sendEmail } from "@/lib/email"
 import { DAILY_SEND_LIMITS } from "@/lib/constants"
 import { captureRouteError } from "@/lib/sentry"
+import { consumeSendQuota } from "@/lib/quota"
 
 async function getUserId() {
   const cookieStore = await cookies()
@@ -21,8 +22,8 @@ async function getUserId() {
 
 const updateOutreachSchema = z.object({
   status: z.enum(["DRAFT", "APPROVED", "SENT", "DO_NOT_CONTACT"]).optional(),
-  subject: z.string().optional(),
-  body: z.string().optional(),
+  subject: z.string().max(200).optional(),
+  body: z.string().max(20_000).optional(),
 })
 
 export async function GET(
@@ -53,50 +54,6 @@ export async function GET(
   }
 
   return NextResponse.json({ outreach })
-}
-
-function zoneOffsetMs(at: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(at)
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0)
-  // Some engines render midnight as "24" with hour12: false.
-  const hour = get("hour") % 24
-  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), hour, get("minute"), get("second"))
-  return asUtc - at.getTime()
-}
-
-function startOfDayInTimezone(timeZone: string): Date {
-  try {
-    // en-CA formats as YYYY-MM-DD in the target zone; parse it as UTC midnight.
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date())
-    // Shifting by the zone offset turns "UTC midnight of the local calendar
-    // date" into the real local-midnight UTC instant. Without this, users in
-    // UTC+ zones have their first hours of sends outside the quota window.
-    let instant = new Date(`${today}T00:00:00.000Z`)
-    for (let i = 0; i < 3; i++) {
-      const refined = new Date(instant.getTime() - zoneOffsetMs(instant, timeZone))
-      if (refined.getTime() === instant.getTime()) break
-      instant = refined
-    }
-    return instant
-  } catch {
-    const fallback = new Date()
-    fallback.setHours(0, 0, 0, 0)
-    return fallback
-  }
 }
 
 function isWithinWindow(start: string, end: string, timeZone: string): boolean {
@@ -182,6 +139,7 @@ export async function PATCH(
 
         // A dry run is the common path, and its releases must run even if a
         // later step throws, so the claim can never be orphaned in SENDING.
+        let sentCommitted = false
         try {
         const user = await db.user.findUnique({ where: { id: userId } })
         // Cap the user's own preference by their plan's ceiling, and fall back
@@ -217,17 +175,16 @@ export async function PATCH(
         // Use the user's own timezone for the quota day, not the server's midnight.
         const sendTimezone =
           typeof parsedSettings.timezone === "string" ? parsedSettings.timezone : "UTC"
-        const todayStart = startOfDayInTimezone(sendTimezone)
+        const dayKey = new Intl.DateTimeFormat("en-CA", {
+          timeZone: sendTimezone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date())
 
-        const sentToday = await db.outreach.count({
-          where: {
-            lead: { userId },
-            status: "SENT",
-            sentAt: { gte: todayStart },
-          },
-        })
-
-        if (sentToday >= dailyLimit) {
+        // Atomic increment inside the claim: concurrent sends cannot all pass
+        // a count-then-send check and exceed the plan limit.
+        if (!(await consumeSendQuota(userId, dayKey, dailyLimit))) {
           await releaseClaim()
           return NextResponse.json(
             { error: `Daily sending limit reached (${dailyLimit}). Try again tomorrow.` },
@@ -281,11 +238,31 @@ export async function PATCH(
           provider: account.provider,
         })
         if (!sendResult.success) {
+          await consumeSendQuota(userId, dayKey, dailyLimit, true)
           await releaseClaim()
           return NextResponse.json(
             { error: sendResult.error || "Failed to send email" },
             { status: 502 }
           )
+        }
+
+        if (!sendResult.simulated) {
+          // The email has left the process: commit SENT + sentAt BEFORE any
+          // follow-up/lead/notification work that could throw. Otherwise a
+          // bookkeeping failure would re-arm the claim and a retry would send
+          // the same cold email twice while undercounting the daily quota.
+          const committed = await db.outreach.updateMany({
+            where: { id, status: "SENDING" },
+            data: { status: "SENT", sentAt: new Date() },
+          })
+          sentCommitted = committed.count > 0
+          if (!sentCommitted) {
+            return NextResponse.json(
+              { error: "This outreach is already being sent" },
+              { status: 409 }
+            )
+          }
+          updateData.sentAt = new Date()
         }
 
         const followUpDelays = autoFollowUp
@@ -325,6 +302,7 @@ export async function PATCH(
           // claim until the final update below sets SENT. Follow-ups are
           // scheduled even for a dry run (idempotent by calendar day), so a
           // later real send to the same day reuses them instead of stacking.
+          await consumeSendQuota(userId, dayKey, dailyLimit, true)
           await releaseClaim()
 
           return NextResponse.json({
@@ -359,10 +337,17 @@ export async function PATCH(
           `Outreach email sent to ${lead.business.name}`
         )
         } catch (sendError) {
-          // Release the claim on any unexpected failure, otherwise the row is
-          // stuck in SENDING and can never be sent again.
-          await releaseClaim().catch(() => {})
-          throw sendError
+          if (sentCommitted) {
+            // Post-send bookkeeping failed, but the message is already out and
+            // recorded as SENT. Never release the claim or report failure —
+            // both would invite a duplicate send.
+            captureRouteError(sendError)
+          } else {
+            // Release the claim on pre-send failure, otherwise the row is
+            // stuck in SENDING and can never be sent again.
+            await releaseClaim().catch(() => {})
+            throw sendError
+          }
         }
       }
 

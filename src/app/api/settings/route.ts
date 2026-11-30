@@ -40,6 +40,7 @@ const settingsSchema = z.object({
     .string()
     .refine(isValidTimezone, "Unknown timezone")
     .optional(),
+  notificationPrefs: z.record(z.string(), z.boolean()).optional(),
 })
 
 const DEFAULT_SETTINGS = {
@@ -49,6 +50,13 @@ const DEFAULT_SETTINGS = {
   sendingStartTime: "09:00",
   sendingEndTime: "17:00",
   timezone: "UTC",
+  notificationPrefs: {
+    NEW_LEAD: true,
+    SEARCH_COMPLETED: true,
+    DRAFT_READY: true,
+    REPLY_DETECTED: true,
+    FOLLOW_UP_DUE: true,
+  },
 }
 
 export async function GET() {

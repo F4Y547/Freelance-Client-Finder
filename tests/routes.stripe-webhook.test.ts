@@ -51,6 +51,7 @@ function checkoutCompletedEvent(opts: {
   periodStart?: number
   periodEnd?: number
   status?: string
+  paymentStatus?: string
 }) {
   const subscriptionId = opts.subscriptionId ?? "sub_live_1"
   const customerId = opts.customerId ?? "cus_live_1"
@@ -62,6 +63,7 @@ function checkoutCompletedEvent(opts: {
       object: {
         id: "cs_test_1",
         object: "checkout.session",
+        payment_status: opts.paymentStatus ?? "paid",
         client_reference_id: opts.userId,
         customer: customerId,
         subscription: {
@@ -155,6 +157,24 @@ describe("a completed checkout activates the plan", () => {
 
     const audit = await db.auditLog.findFirst({ where: { userId: user.id } })
     expect(audit?.action).toBe("billing.checkout_completed")
+  })
+
+  it("does not grant the plan when the checkout is unpaid or incomplete", async () => {
+    const user = await createUser("unpaid-buyer@test.local")
+    const plan = await seedPlan("pro")
+
+    const res = await post(
+      checkoutCompletedEvent({
+        userId: user.id,
+        planId: plan.id,
+        paymentStatus: "unpaid",
+        status: "incomplete",
+      })
+    )
+    expect(res.status).toBe(200)
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).plan).toBe("FREE")
+    const subscription = await db.subscription.findFirstOrThrow({ where: { userId: user.id } })
+    expect(subscription.status).toBe("PAST_DUE")
   })
 
   it("ignores a checkout for a plan that is no longer active", async () => {

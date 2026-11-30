@@ -1,6 +1,7 @@
 import { db } from "./db"
 import { accountSmtpSettings, createSmtpTransport, globalSmtpSettings } from "./smtp"
 import { unsubscribeUrl } from "./unsubscribe"
+import { oauthSmtpSettings } from "./oauth"
 
 export const emailAccountPublicSelect = {
   id: true,
@@ -182,7 +183,9 @@ export async function sendEmail(params: SendEmailParams): Promise<SendResult> {
 
   // The mailbox's own SMTP settings win so replies land in the account the
   // user actually connected; otherwise fall back to the shared relay.
-  let settings = accountSmtp
+  let settings = accountSmtp ?? (account.provider === "GMAIL" || account.provider === "OUTLOOK"
+    ? await oauthSmtpSettings(account)
+    : null)
   if (!settings) {
     if (!transport) {
       return {
@@ -284,8 +287,16 @@ export async function sendSystemEmail(params: {
 
   const transport = process.env.EMAIL_TRANSPORT
   if (!transport || transport === "dry-run") {
-    // No transport configured: surface the mail (including any link) in the
-    // log so the flow can be exercised end-to-end without SMTP credentials.
+    // Never log message bodies in production: system mail includes live
+    // password-reset tokens, which would turn a missing transport into an
+    // account-takeover token leak in the deployment logs.
+    if (process.env.NODE_ENV === "production") {
+      if (!transport) {
+        return { success: false, error: "No outbound email transport is configured" }
+      }
+      return { success: true, simulated: true, messageId: `sys_${Date.now()}` }
+    }
+    // Development only: surface the mail so the flow can be tested locally.
     console.info(`[system-email:${transport || "unset"}] to=${to} subject=${subject}\n${text}`)
     return { success: true, simulated: true, messageId: `sys_${Date.now()}` }
   }

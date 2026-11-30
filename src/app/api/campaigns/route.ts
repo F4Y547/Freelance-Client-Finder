@@ -39,6 +39,7 @@ const campaignSchema = z.object({
   outreachLanguage: z.string().default("english"),
   startDate: dateField,
   endDate: dateField,
+  recurringInterval: z.enum(["NONE", "DAILY", "WEEKLY", "MONTHLY"]).default("NONE"),
 })
 
 import { parseStringArray } from "@/lib/format"
@@ -72,6 +73,8 @@ export async function GET(req: Request) {
       opportunityThreshold: true,
       startDate: true,
       endDate: true,
+      recurringInterval: true,
+      nextRunAt: true,
       createdAt: true,
     },
     orderBy: { createdAt: "desc" },

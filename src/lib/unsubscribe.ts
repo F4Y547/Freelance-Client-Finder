@@ -1,6 +1,12 @@
 import { createHmac, timingSafeEqual } from "crypto"
 import { getJwtSecret } from "./jwt"
 
+// Domain-separated key: an unsubscribe token never shares key material with
+// session JWTs, so a leak in one subsystem cannot forge the other.
+function unsubscribeKey(): Buffer {
+  return createHmac("sha256", getJwtSecret()).update("unsubscribe-v1").digest()
+}
+
 function appBaseUrl(): string {
   return (
     process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
@@ -8,7 +14,7 @@ function appBaseUrl(): string {
 }
 
 function sign(payload: string): string {
-  return createHmac("sha256", getJwtSecret()).update(payload).digest("base64url")
+  return createHmac("sha256", unsubscribeKey()).update(payload).digest("base64url")
 }
 
 /**

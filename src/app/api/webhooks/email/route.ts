@@ -56,12 +56,12 @@ export async function POST(req: Request) {
 
     const eventType = data.event.toUpperCase()
     
-    // Providers retry. Replaying the same eventId must not double-apply it.
+    // Providers retry. A unique table key (not a metadata substring, which
+    // matched event id prefixes and crossed tenants) is the dedupe authority.
     if (data.eventId) {
-      const already = await db.outreachEvent.findFirst({
-        where: { metadata: { contains: `"eventId":"${data.eventId}"` } },
-      })
-      if (already) {
+      try {
+        await db.paddleWebhookEvent.create({ data: { eventId: `email:${data.eventId}` } })
+      } catch {
         return NextResponse.json({ success: true, duplicate: true })
       }
     }

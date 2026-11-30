@@ -2,6 +2,7 @@ import { resolveUserIdFromToken } from "@/lib/auth"
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { db } from "@/lib/db"
+import { enqueueJob } from "@/lib/redis"
 
 async function getUserId() {
   const cookieStore = await cookies()
@@ -74,7 +75,14 @@ export async function POST() {
     })
   }
 
+  const queued = await enqueueJob({
+    type: "follow-ups:process",
+    payload: { userId },
+    createdAt: new Date().toISOString(),
+  })
+
   return NextResponse.json({
+    queued,
     total: pendingFollowUps.length,
     ready,
     skipped,

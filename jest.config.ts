@@ -6,6 +6,7 @@ const config: Config = {
   roots: ["<rootDir>/tests"],
   setupFiles: ["<rootDir>/tests/setup-env.ts"],
   globalSetup: "<rootDir>/tests/global-setup.ts",
+  globalTeardown: "<rootDir>/tests/global-teardown.ts",
   // The Postgres test database may be a remote Neon branch with cold starts.
   testTimeout: 120000,
   maxWorkers: 1,

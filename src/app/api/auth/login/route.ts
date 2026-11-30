@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
 import { z } from "zod"
-import { findUserByEmail } from "@/lib/auth"
+import { findUserByEmail, normalizeEmail } from "@/lib/auth"
+import { consumeCredentialLimit } from "@/lib/rate-limit"
 import { SignJWT } from "jose"
 import { getJwtSecret } from "@/lib/jwt"
 import { captureRouteError } from "@/lib/sentry"
@@ -20,6 +21,12 @@ export async function POST(req: Request) {
   try {
     const body = await req.json()
     const { email, password } = loginSchema.parse(body)
+
+    // Shared, account-keyed limiter: safe even without a trusted proxy and
+    // impossible to evade by rotating headers or using many source IPs.
+    if (!(await consumeCredentialLimit("login", normalizeEmail(email), 10))) {
+      return NextResponse.json({ error: "Too Many Requests" }, { status: 429 })
+    }
 
     const user = await findUserByEmail(email)
     if (!user?.passwordHash) {

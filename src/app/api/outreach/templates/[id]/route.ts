@@ -17,10 +17,10 @@ async function getUserId() {
 }
 
 const updateSchema = z.object({
-  name: z.string().min(1).optional(),
-  type: z.string().optional(),
-  subject: z.string().optional(),
-  body: z.string().optional(),
+  name: z.string().min(1).max(200).optional(),
+  type: z.string().max(50).optional(),
+  subject: z.string().max(200).optional(),
+  body: z.string().max(20_000).optional(),
   isActive: z.boolean().optional(),
 })
 

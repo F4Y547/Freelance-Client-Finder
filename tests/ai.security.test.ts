@@ -38,6 +38,8 @@ describe("website analysis refuses unsafe targets", () => {
     ["http://192.168.1.1/router", "private range"],
     ["http://172.16.0.1/internal", "private range"],
     ["http://[::1]/internal", "ipv6 loopback"],
+    ["http://[::ffff:127.0.0.1]/internal", "ipv4-mapped loopback"],
+    ["http://[::ffff:169.254.169.254]/latest/", "ipv4-mapped cloud metadata"],
     ["http://internal.service.local/admin", "internal hostname"],
   ])("does not fetch %s (%s)", async (url) => {
     const result = await analyzeWebsite(url)

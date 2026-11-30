@@ -1,5 +1,7 @@
 import dns from "node:dns/promises"
+import net from "node:net"
 import { z } from "zod"
+import { isPrivateAddress } from "./net"
 
 interface OutreachInput {
   businessName: string
@@ -351,7 +353,7 @@ export async function generateOutreach(input: OutreachInput): Promise<GeneratedO
   return generated
 }
 
-interface WebsiteAnalysis {
+export interface WebsiteAnalysis {
   hasHttps: boolean
   hasMobileResponsive: boolean
   hasContactInfo: boolean
@@ -367,24 +369,6 @@ interface WebsiteAnalysis {
 const MAX_ANALYSIS_BYTES = 1_000_000
 const MAX_REDIRECTS = 3
 const REQUEST_TIMEOUT_MS = 10_000
-
-function isPrivateAddress(address: string): boolean {
-  const value = address.toLowerCase().replace(/^\[|\]$/g, "")
-  if (value === "localhost" || value.endsWith(".localhost") || value.endsWith(".local")) return true
-  if (value === "::1" || value === "::" || value.startsWith("fe80") || value.startsWith("fc")) return true
-  if (value.startsWith("fd")) return true
-
-  const ipv4 = value.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
-  if (!ipv4) return false
-
-  const [a, b] = [Number(ipv4[1]), Number(ipv4[2])]
-  if (a === 10 || a === 127 || a === 0) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  if (a === 192 && b === 168) return true
-  if (a === 169 && b === 254) return true
-  if (a === 100 && b >= 64 && b <= 127) return true
-  return false
-}
 
 export class UnsafeUrlError extends Error {}
 
@@ -405,9 +389,9 @@ async function assertPublicUrl(raw: string): Promise<URL> {
     throw new UnsafeUrlError("Refusing to analyze a private or local address")
   }
 
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.includes(":")) {
-    return url
-  }
+  // Literal IPs (including IPv4-mapped IPv6) were checked above and need no
+  // DNS round-trip; the shared helper unwraps ::ffff:a.b.c.d before matching.
+  if (net.isIP(hostname)) return url
 
   const addresses = await dns.lookup(hostname, { all: true })
   if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
@@ -559,4 +543,146 @@ export async function extractSkillsFromText(text: string): Promise<string[]> {
     const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     return new RegExp(`(^|[^a-z0-9+#.])${escaped}([^a-z0-9+#]|$)`, "i").test(lowerText)
   })
+}
+
+// --- AI-assisted qualification and proposals --------------------------------
+
+export interface LeadQualification {
+  verdict: "STRONG_FIT" | "POSSIBLE_FIT" | "LOW_FIT"
+  confidence: number
+  reasons: string[]
+  recommendedService: string | null
+  source: "ai" | "rules"
+}
+
+const QUALIFICATION_SCHEMA = z.object({
+  verdict: z.enum(["STRONG_FIT", "POSSIBLE_FIT", "LOW_FIT"]),
+  confidence: z.number().min(0).max(1),
+  reasons: z.array(z.string().min(1).max(300)).min(1).max(6),
+  recommendedService: z.string().max(150).optional(),
+})
+
+const PROPOSAL_SCHEMA = z.object({
+  title: z.string().min(1).max(150),
+  summary: z.string().min(40).max(2000),
+  scope: z.array(z.string().min(1).max(300)).min(1).max(8),
+  nextSteps: z.array(z.string().min(1).max(300)).min(1).max(6),
+})
+
+export interface GeneratedProposal {
+  title: string
+  summary: string
+  scope: string[]
+  nextSteps: string[]
+  source: "ai" | "template"
+}
+
+async function callStructuredAi<T>(
+  system: string,
+  facts: Record<string, unknown>,
+  schema: z.ZodType<T>
+): Promise<T | null> {
+  const config = resolveAiProvider()
+  if (!config) return null
+  try {
+    const response = await fetch(config.endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
+      body: JSON.stringify({
+        model: config.model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: JSON.stringify(facts) },
+        ],
+        temperature: 0.3,
+        max_tokens: 900,
+        response_format: { type: "json_object" },
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(aiRequestTimeoutMs()),
+    })
+    if (!response.ok) return null
+    const payload = JSON.parse(await readCappedBody(response))
+    const content = payload?.choices?.[0]?.message?.content
+    if (typeof content !== "string") return null
+    const cleaned = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")
+    return schema.safeParse(JSON.parse(cleaned)).data ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function qualifyLead(input: {
+  businessName: string
+  category: string | null
+  score: number
+  evidence: string[]
+  services: string[]
+  skills: string[]
+}): Promise<LeadQualification> {
+  const fallback: LeadQualification = {
+    verdict: input.score >= 80 ? "STRONG_FIT" : input.score >= 60 ? "POSSIBLE_FIT" : "LOW_FIT",
+    confidence: Math.min(0.95, input.score / 100),
+    reasons: input.evidence.slice(0, 4),
+    recommendedService: input.services[0] ?? null,
+    source: "rules",
+  }
+
+  const result = await callStructuredAi(
+    [
+      "You qualify local business prospects for a freelancer.",
+      "Reply with ONLY JSON: {verdict, confidence (0-1), reasons: string[], recommendedService}.",
+      "Use only the supplied facts. Do not invent needs, budgets, or outcomes.",
+      "reasons must be short factual observations from the evidence.",
+    ].join(" "),
+    input,
+    QUALIFICATION_SCHEMA
+  )
+  if (!result) return fallback
+  const allowed = input.services.length > 0 ? input.services : [result.recommendedService ?? ""]
+  return {
+    verdict: result.verdict,
+    confidence: result.confidence,
+    reasons: result.reasons,
+    recommendedService: allowed.includes(result.recommendedService ?? "")
+      ? result.recommendedService ?? null
+      : input.services[0] ?? null,
+    source: "ai",
+  }
+}
+
+export async function generateProposal(input: {
+  businessName: string
+  category: string | null
+  city: string | null
+  service: string
+  freelancerName: string
+  freelancerHeadline: string | null
+  evidence: string[]
+  score: number
+}): Promise<GeneratedProposal> {
+  const fallback: GeneratedProposal = {
+    title: `${input.service} proposal for ${input.businessName}`,
+    summary: [
+      `Hi ${input.businessName}, I'm ${input.freelancerName}, a ${input.freelancerHeadline || "freelance professional"}.`,
+      `I'd like to propose ${input.service.toLowerCase()} based on the public information available about your business.`,
+      "This is a template draft: review the facts and personalise it before sending.",
+    ].join(" "),
+    scope: [`Discovery and scope confirmation for ${input.businessName}`, `Delivery of ${input.service}`],
+    nextSteps: ["Reply with a convenient time", "Agree scope and timeline"],
+    source: "template",
+  }
+
+  const result = await callStructuredAi(
+    [
+      "Write a concise, honest project proposal FROM a freelancer TO a local business.",
+      "Reply with ONLY JSON: {title, summary, scope: string[], nextSteps: string[]}.",
+      "Use only the supplied facts. No invented statistics, prices, deadlines or client names.",
+      "Keep it under 250 words and avoid placeholders.",
+    ].join(" "),
+    input,
+    PROPOSAL_SCHEMA
+  )
+  if (!result) return fallback
+  return { ...result, source: "ai" }
 }

@@ -57,9 +57,13 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
   const periodEnd = item?.current_period_end
     ? new Date(item.current_period_end * 1000)
     : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
-  const status = sub ? mapStatus(sub.status) : "ACTIVE"
+  const status = sub ? mapStatus(sub.status) : "PAST_DUE"
   const customerId = stripeId(session.customer)
   const subscriptionId = stripeId(session.subscription)
+  // A completed checkout event can arrive for an unpaid invoice (async payment
+  // methods, trials that failed to convert). Never grant a paid plan until the
+  // money is actually settled and the subscription is active.
+  const entitled = session.payment_status === "paid" && status === "ACTIVE" && Boolean(subscriptionId)
 
   await db.$transaction(async (tx) => {
     await tx.subscription.upsert({
@@ -85,7 +89,7 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
     })
     await tx.user.update({
       where: { id: userId },
-      data: { plan: plan.name, ...(customerId ? { stripeCustomerId: customerId } : {}) },
+      data: { plan: entitled ? plan.name : "FREE", ...(customerId ? { stripeCustomerId: customerId } : {}) },
     })
   })
 
@@ -129,7 +133,8 @@ async function handleSubscriptionUpdated(sub: Stripe.Subscription) {
   await db.user.update({
     where: { id: record.userId },
     data: {
-      plan: cancelled ? "FREE" : planName ?? undefined,
+      // past_due / unpaid / paused / canceled must never retain paid features.
+      plan: !cancelled && status === "ACTIVE" && planName ? planName : "FREE",
       ...(customerId ? { stripeCustomerId: customerId } : {}),
     },
   })
@@ -146,6 +151,21 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
   await db.user.update({ where: { id: record.userId }, data: { plan: "FREE" } })
   await logAudit(record.userId, "billing.canceled", "subscription", record.id, {
     subscriptionId: sub.id,
+  })
+}
+
+async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
+  // Stripe's SDK moved this field across invoice versions; read it defensively.
+  const subscriptionRef = (invoice as unknown as { subscription?: string | { id: string } | null }).subscription
+  const subscriptionId = stripeId(subscriptionRef)
+  if (!subscriptionId) return
+  const record = await db.subscription.findUnique({ where: { stripeSubscriptionId: subscriptionId } })
+  if (!record) return
+
+  await db.subscription.update({ where: { id: record.id }, data: { status: "PAST_DUE" } })
+  await db.user.update({ where: { id: record.userId }, data: { plan: "FREE" } })
+  await logAudit(record.userId, "billing.payment_failed", "subscription", record.id, {
+    subscriptionId,
   })
 }
 
@@ -180,6 +200,9 @@ export async function POST(req: Request) {
         break
       case "customer.subscription.deleted":
         await handleSubscriptionDeleted(event.data.object as Stripe.Subscription)
+        break
+      case "invoice.payment_failed":
+        await handleInvoicePaymentFailed(event.data.object as Stripe.Invoice)
         break
       default:
         break

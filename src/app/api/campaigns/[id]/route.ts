@@ -37,6 +37,8 @@ const updateCampaignSchema = z.object({
   status: z.enum(["DRAFT", "ACTIVE", "PAUSED", "COMPLETED", "ARCHIVED"]).optional(),
   startDate: campaignDateField,
   endDate: campaignDateField,
+  recurringInterval: z.enum(["NONE", "DAILY", "WEEKLY", "MONTHLY"]).optional(),
+  nextRunAt: z.union([z.string().datetime(), z.date()]).nullable().optional(),
 })
 
 export async function GET(
@@ -117,6 +119,10 @@ export async function PATCH(
     if (data.categories !== undefined) updateData.categories = JSON.stringify(data.categories)
     if (data.opportunityThreshold !== undefined) updateData.opportunityThreshold = data.opportunityThreshold
     if (data.status !== undefined) updateData.status = data.status
+    if (data.recurringInterval !== undefined) updateData.recurringInterval = data.recurringInterval
+    if (data.nextRunAt !== undefined) {
+      updateData.nextRunAt = data.nextRunAt ? new Date(data.nextRunAt) : null
+    }
 
     const updated = await db.campaign.update({
       where: { id },
