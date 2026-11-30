@@ -5,7 +5,9 @@ import { test, expect, type Page } from "@playwright/test"
 // uses the dedicated e2echeck account.
 
 const APP = process.env.E2E_BASE_URL || "http://127.0.0.1:3002"
-const LANDING = process.env.E2E_LANDING_URL || "https://clientfinder.online"
+// Default to the same local deployment; an external landing URL can still be
+// supplied explicitly for a staging/production verification run.
+const LANDING = process.env.E2E_LANDING_URL || APP
 // Credentials for the dedicated test account come from the environment (loaded
 // from .env by playwright.config). The password must never live in the repo.
 const EMAIL = process.env.E2E_USER_EMAIL
@@ -64,6 +66,9 @@ test.describe("signed-in app", () => {
       ["/outreach", "Outreach"],
       ["/email-accounts", "Email Accounts"],
       ["/billing", "Billing"],
+      ["/billing/usage", "Usage"],
+      ["/notifications", "Notifications"],
+      ["/campaigns", "Campaigns"],
     ]
     for (const [path, heading] of pages) {
       await page.goto(`${APP}${path}`)
@@ -83,6 +88,21 @@ test.describe("signed-in app", () => {
     await page.getByRole("button", { name: "Connect mailbox" }).click()
     await expect(page.getByRole("dialog")).toBeVisible()
     await expect(page.locator("#smtp-host")).toBeVisible()
+  })
+
+  test("dashboard pages render without browser errors", async () => {
+    const errors: string[] = []
+    const pageErrors: string[] = []
+    page.on("pageerror", (error) => pageErrors.push(error.message))
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text())
+    })
+    for (const path of ["/dashboard", "/find-clients", "/leads", "/outreach", "/settings"]) {
+      await page.goto(`${APP}${path}`)
+      await page.waitForLoadState("networkidle")
+    }
+    expect(pageErrors).toEqual([])
+    expect(errors).toEqual([])
   })
 
   test("logging out returns to the login page", async () => {

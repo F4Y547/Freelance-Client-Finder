@@ -1,5 +1,6 @@
 "use client"
 import { useEffect, useState } from "react"
+import type { WebsiteAnalysis } from "@/lib/ai"
 import { useParams, useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -67,6 +68,10 @@ export default function BusinessDetailPage() {
   const [notes, setNotes] = useState("")
   const [savedLeadId, setSavedLeadId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [analysis, setAnalysis] = useState<WebsiteAnalysis | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [qualification, setQualification] = useState<{ verdict: string; confidence: number; reasons: string[]; source: string } | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -76,6 +81,7 @@ export default function BusinessDetailPage() {
       setBusiness(null)
       setSavedLeadId(null)
       setNotes("")
+      setAnalysis(null)
       setLoading(true)
       try {
         const res = await fetch(`/api/businesses/${params.id}`)
@@ -167,6 +173,77 @@ export default function BusinessDetailPage() {
       addToast({ title: "Failed to generate outreach", variant: "error" })
     } finally {
       setGenerating(false)
+    }
+  }
+
+  const handleAnalyzeWebsite = async () => {
+    if (!business) return
+    setAnalyzing(true)
+    try {
+      const res = await fetch("/api/websites/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ businessId: business.id }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        addToast({ title: data?.error || "Website analysis failed", variant: "error" })
+        return
+      }
+      setAnalysis(data.analysis)
+      addToast({ title: "Website analyzed", variant: "success" })
+    } catch {
+      addToast({ title: "Website analysis failed", variant: "error" })
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
+  const handleQualify = async () => {
+    if (!savedLeadId || !business) {
+      addToast({ title: "Save this business as a lead first", variant: "default" })
+      return
+    }
+    setAiBusy(true)
+    try {
+      const res = await fetch(`/api/leads/${savedLeadId}/qualify`, { method: "POST" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        addToast({ title: data?.error || "Qualification failed", variant: "error" })
+        return
+      }
+      setQualification(data.qualification)
+      addToast({ title: `Qualification: ${data.qualification.verdict}`, variant: "success" })
+    } catch {
+      addToast({ title: "Qualification failed", variant: "error" })
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const handleProposal = async () => {
+    if (!savedLeadId || !business) {
+      addToast({ title: "Save this business as a lead first", variant: "default" })
+      return
+    }
+    setAiBusy(true)
+    try {
+      const res = await fetch("/api/outreach/proposal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadId: savedLeadId }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        addToast({ title: data?.error || "Proposal generation failed", variant: "error" })
+        return
+      }
+      addToast({ title: `Proposal draft created (${data.source})`, variant: "success" })
+      router.push("/outreach")
+    } catch {
+      addToast({ title: "Proposal generation failed", variant: "error" })
+    } finally {
+      setAiBusy(false)
     }
   }
 
@@ -392,6 +469,60 @@ export default function BusinessDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>AI Assistance</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={handleQualify} disabled={aiBusy}>
+                  Qualify lead
+                </Button>
+                <Button variant="outline" onClick={handleProposal} disabled={aiBusy}>
+                  Generate proposal
+                </Button>
+              </div>
+              {qualification && (
+                <div className="rounded-lg border p-3 text-sm">
+                  <p className="font-medium">
+                    {qualification.verdict} · {Math.round(qualification.confidence * 100)}% confidence
+                    <span className="ml-2 text-xs text-gray-500">({qualification.source})</span>
+                  </p>
+                  <ul className="mt-2 list-inside list-disc space-y-1 text-gray-600">
+                    {qualification.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {business.website && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle>Website Analysis</CardTitle>
+                <Button variant="outline" size="sm" onClick={handleAnalyzeWebsite} disabled={analyzing}>
+                  {analyzing ? "Analyzing..." : "Analyze website"}
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {analysis ? (
+                  <div className="space-y-3 text-sm">
+                    <p>
+                      <span className="font-medium">Signals score:</span> {analysis.score}/100
+                    </p>
+                    <ul className="list-inside list-disc space-y-1 text-gray-600">
+                      {analysis.opportunities.map((item) => <li key={item}>{item}</li>)}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-500">
+                    Scan the business website for technical and content improvement opportunities.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader>

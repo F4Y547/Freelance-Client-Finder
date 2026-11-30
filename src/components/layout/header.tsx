@@ -6,6 +6,7 @@ import { Bell, LogOut, Search } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { MobileNav } from "@/components/layout/mobile-nav"
 
 export function Header() {
   const pathname = usePathname()
@@ -76,22 +77,23 @@ export function Header() {
   const initial = (name || "?").trim().charAt(0).toUpperCase()
 
   return (
-    <header className="flex h-16 items-center justify-between border-b border-gray-200 bg-white px-6">
-      <form onSubmit={handleSearch} className="flex items-center gap-4 flex-1">
-        <div className="relative w-full max-w-md">
+    <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 md:px-6">
+      <MobileNav />
+      <form onSubmit={handleSearch} className="flex min-w-0 flex-1 items-center gap-4">
+        <div className="relative w-full max-w-md min-w-0">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search businesses, leads..."
-            aria-label="Search businesses and leads"
+            placeholder="Search location for new clients..."
+            aria-label="Search a location to find clients"
             className="pl-10 bg-gray-50"
           />
         </div>
       </form>
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-2 md:gap-4">
         <Link
-          href="/dashboard"
+          href="/notifications"
           aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
         >
           <Button variant="ghost" size="icon" className="relative" aria-hidden="true" tabIndex={-1}>

@@ -17,6 +17,7 @@ import {
   CreditCard,
   Inbox,
   ShieldCheck,
+  Bell,
 } from "lucide-react"
 
 const navigation = [
@@ -30,6 +31,7 @@ const navigation = [
 ]
 
 const secondaryNav = [
+  { name: "Notifications", href: "/notifications", icon: Bell },
   { name: "Profile", href: "/profile", icon: User },
   { name: "Email accounts", href: "/email-accounts", icon: Inbox },
   { name: "Billing", href: "/billing", icon: CreditCard },
@@ -62,7 +64,7 @@ export function Sidebar() {
     : secondaryNav
 
   return (
-    <div className="flex h-full w-64 flex-col border-r border-gray-200 bg-white">
+    <aside className="hidden h-full w-64 shrink-0 flex-col border-r border-gray-200 bg-white md:flex">
       <div className="flex h-16 items-center gap-3 border-b border-gray-200 px-6">
         <Image src="/clientfinder.png" alt="ClientFinder" width={36} height={36} className="h-9 w-auto" />
         <span className="text-lg font-bold text-gray-900">ClientFinder</span>
@@ -107,6 +109,6 @@ export function Sidebar() {
           )
         })}
       </div>
-    </div>
+    </aside>
   )
 }

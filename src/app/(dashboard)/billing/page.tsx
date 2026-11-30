@@ -1,5 +1,7 @@
 "use client"
 import { useEffect, useState } from "react"
+import Link from "next/link"
+import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -133,9 +135,12 @@ export default function BillingPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Billing</h1>
-        <p className="text-gray-500">Manage your subscription and billing</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Billing</h1>
+          <p className="text-gray-500">Manage your subscription and billing</p>
+        </div>
+        <Link href="/billing/usage" className={buttonVariants({ variant: "outline" })}>View usage</Link>
       </div>
 
       {subscription && (

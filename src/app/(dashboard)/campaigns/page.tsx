@@ -45,6 +45,7 @@ interface Campaign {
   opportunityThreshold: number
   startDate: string | null
   endDate: string | null
+  recurringInterval?: string
   createdAt: string
   _count: { leads: number }
   leadsByStatus: Record<string, number>
@@ -58,7 +59,7 @@ export default function CampaignsPage() {
   const track = useLatestRequest()
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null)
-  const [form, setForm] = useState({ name: "", description: "", location: "", radius: 10, categories: "", opportunityThreshold: 65, startDate: "", endDate: "" })
+  const [form, setForm] = useState({ name: "", description: "", location: "", radius: 10, categories: "", opportunityThreshold: 65, startDate: "", endDate: "", recurringInterval: "NONE" })
   const [analyticsCampaignId, setAnalyticsCampaignId] = useState<string | null>(null)
 const [analyticsData, setAnalyticsData] = useState<Record<string, number> | null>(null)
 const [analyticsLoading, setAnalyticsLoading] = useState(false)
@@ -202,13 +203,14 @@ const [analyticsError, setAnalyticsError] = useState<string | null>(null)
           opportunityThreshold: form.opportunityThreshold,
           startDate: form.startDate || null,
           endDate: form.endDate || null,
+          recurringInterval: form.recurringInterval,
         }),
       })
       if (res.ok) {
         addToast({ title: isEditing ? "Campaign updated" : "Campaign created", variant: "success" })
         setShowCreateDialog(false)
         setEditingCampaign(null)
-        setForm({ name: "", description: "", location: "", radius: 10, categories: "", opportunityThreshold: 65, startDate: "", endDate: "" })
+        setForm({ name: "", description: "", location: "", radius: 10, categories: "", opportunityThreshold: 65, startDate: "", endDate: "", recurringInterval: "NONE" })
         fetchCampaigns()
       } else {
         const data = await res.json()
@@ -226,7 +228,7 @@ const [analyticsError, setAnalyticsError] = useState<string | null>(null)
           <h1 className="text-2xl font-bold text-gray-900">Campaigns</h1>
           <p className="text-gray-500">Manage your lead generation campaigns</p>
         </div>
-        <Dialog open={showCreateDialog} onOpenChange={(open) => { setShowCreateDialog(open); if (!open) { setEditingCampaign(null); setForm({ name: "", description: "", location: "", radius: 10, categories: "", opportunityThreshold: 65, startDate: "", endDate: "" }) } }}>
+        <Dialog open={showCreateDialog} onOpenChange={(open) => { setShowCreateDialog(open); if (!open) { setEditingCampaign(null); setForm({ name: "", description: "", location: "", radius: 10, categories: "", opportunityThreshold: 65, startDate: "", endDate: "", recurringInterval: "NONE" }) } }}>
           <DialogTrigger asChild>
             <Button>
               <Plus className="mr-2 h-4 w-4" />
@@ -274,8 +276,25 @@ const [analyticsError, setAnalyticsError] = useState<string | null>(null)
                   <Input id="campaign-end" type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
                 </div>
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="campaign-recurring">Recurring discovery</Label>
+                <select
+                  id="campaign-recurring"
+                  value={form.recurringInterval}
+                  onChange={(e) => setForm({ ...form, recurringInterval: e.target.value })}
+                  className="flex h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  <option value="NONE">One-time</option>
+                  <option value="DAILY">Daily</option>
+                  <option value="WEEKLY">Weekly</option>
+                  <option value="MONTHLY">Monthly</option>
+                </select>
+                <p className="text-xs text-gray-500">
+                  Recurring runs execute in the background worker while the campaign is active.
+                </p>
+              </div>
               <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => { setShowCreateDialog(false); setEditingCampaign(null); setForm({ name: "", description: "", location: "", radius: 10, categories: "", opportunityThreshold: 65, startDate: "", endDate: "" }) }}>Cancel</Button>
+                <Button variant="outline" onClick={() => { setShowCreateDialog(false); setEditingCampaign(null); setForm({ name: "", description: "", location: "", radius: 10, categories: "", opportunityThreshold: 65, startDate: "", endDate: "", recurringInterval: "NONE" }) }}>Cancel</Button>
                 <Button onClick={handleCreate}>{editingCampaign ? "Update Campaign" : "Create Campaign"}</Button>
               </div>
             </div>
@@ -388,6 +407,7 @@ const [analyticsError, setAnalyticsError] = useState<string | null>(null)
                           opportunityThreshold: campaign.opportunityThreshold,
                           startDate: campaign.startDate || "",
                           endDate: campaign.endDate || "",
+                          recurringInterval: campaign.recurringInterval || "NONE",
                         })
                         setShowCreateDialog(true)
                       }}>

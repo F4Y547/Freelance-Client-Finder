@@ -1,7 +1,8 @@
 "use client"
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useToast } from "@/components/ui/toast"
 import { Mail, Plus, Trash2, Star, CheckCircle, XCircle, Loader2, AlertTriangle, Send } from "lucide-react"
@@ -65,6 +66,17 @@ export default function EmailAccountsPage() {
   const [smtpError, setSmtpError] = useState<string | null>(null)
   const [form, setForm] = useState({ ...EMPTY_FORM })
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [oauth, setOauth] = useState({ gmail: false, outlook: false })
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetch("/api/oauth/providers")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => data && setOauth({ gmail: !!data.gmail, outlook: !!data.outlook }))
+        .catch(() => setOauth({ gmail: false, outlook: false }))
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -265,8 +277,18 @@ export default function EmailAccountsPage() {
             Gmail
           </Button>
           <Button variant="outline" onClick={() => openSmtpDialog("OUTLOOK")} disabled={connecting}>
-            Outlook
+            Outlook (SMTP)
           </Button>
+          {oauth.gmail && (
+            <Link href="/api/auth/oauth/gmail" className={buttonVariants({ variant: "secondary" })}>
+              Connect Gmail
+            </Link>
+          )}
+          {oauth.outlook && (
+            <Link href="/api/auth/oauth/outlook" className={buttonVariants({ variant: "secondary" })}>
+              Connect Outlook
+            </Link>
+          )}
         </div>
       </div>
 
